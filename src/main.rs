@@ -15,6 +15,8 @@ mod settings;
 mod settings_view;
 mod shot;
 mod snip;
+#[cfg(debug_assertions)]
+mod testhook;
 mod text;
 mod win;
 
@@ -47,7 +49,9 @@ fn main() {
     let resident = !args.snip;
     let delay = Duration::from_secs(u64::from(args.delay));
 
-    gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
+    // No window is the normal state of this program (the resident one has none; a snip's overlay closes before its notice opens): on
+    // Windows GPUI would end the program with the last window, so it is only ended on purpose (`Quit`, or `shot::ended`).
+    gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).with_quit_mode(QuitMode::Explicit).run(move |cx| {
         gpui_kit::init(cx);
         cx.set_global(settings::load());
         look::install(cx, theme, resident);

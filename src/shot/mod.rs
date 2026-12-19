@@ -366,6 +366,8 @@ fn begin(captured: Captured, cx: &mut App) {
         }
     });
     cx.set_global(Session { state, overlays, toolbar, _tasks: vec![keys], _keys: grab });
+    #[cfg(debug_assertions)]
+    crate::testhook::run(cx);
 
     // the style, the procedure, the place and the show: from the message loop, the overlays first and the toolbar above them
     let bar_handle = toolbar;
@@ -408,6 +410,26 @@ fn toggle_snap(cx: &mut App) {
             s.model.toggle_snap();
             cx.notify();
         });
+    }
+}
+
+/// One step of the debug build's test script (`testhook`), through the functions a key or a click calls.
+#[cfg(debug_assertions)]
+pub(crate) fn test_step(step: crate::testhook::Step, cx: &mut App) {
+    use crate::testhook::Step;
+    let Some(state) = cx.try_global::<Session>().map(|s| s.state.clone()) else { return };
+    match step {
+        Step::Point(x, y) => state.update(cx, |s, cx| {
+            s.model.pointer_moved((x, y));
+            cx.notify();
+        }),
+        Step::Tab => toggle_snap(cx),
+        Step::Full => {
+            full_screen(cx);
+        }
+        Step::Take(region) => take(region, cx),
+        Step::Cancel => cancel(cx),
+        Step::Wait => {}
     }
 }
 

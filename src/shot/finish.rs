@@ -115,11 +115,34 @@ impl ClipApi for NoClipboard {
     fn close(&mut self) {}
 }
 
+/// A clipboard that takes everything and keeps nothing (the debug build's `HYPERSNIP_TEST_NOCLIP=1`: a test run must not touch the
+/// user's own clipboard).
+#[cfg(debug_assertions)]
+struct NullClipboard;
+
+#[cfg(debug_assertions)]
+impl ClipApi for NullClipboard {
+    fn open(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    fn empty(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    fn set(&mut self, _: crate::snip::clip::Format, _: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
+    fn close(&mut self) {}
+}
+
 /// The real thing, for a thread of its own: the clipboard, the folder and the clock are the system's.
 pub fn run(sources: &[Source], region: Rect, settings: &Settings, out: &Output) -> Made {
     let parts: Vec<Part<'_>> = sources.iter().map(Source::part).collect();
     let dir = if settings.autosave { settings.save_folder() } else { None };
     let now = crate::snip::save::local_time();
+    #[cfg(debug_assertions)]
+    if crate::testhook::no_clipboard() {
+        return process(&parts, region, dir.as_deref(), &mut NullClipboard, &now, out);
+    }
     match SystemClipboard::new() {
         Ok(mut clip) => process(&parts, region, dir.as_deref(), &mut clip, &now, out),
         Err(e) => process(&parts, region, dir.as_deref(), &mut NoClipboard(e), &now, out),

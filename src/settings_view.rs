@@ -64,7 +64,7 @@ impl SettingsView {
         let look = look::current(cx);
         look::apply(&look, &look::current_rf(cx), window, cx);
         let current = cx.global::<Settings>().clone();
-        let folder = cx.new(|cx| InputState::new(window, cx).placeholder(text::save_folder_hint()));
+        let folder = cx.new(|cx| InputState::new(window, cx).placeholder(r"Pictures\Screenshots"));
         folder.update(cx, |s, cx| s.set_value(current.save_dir.clone(), window, cx));
         let mut subs = Vec::new();
         subs.push(cx.subscribe_in(&folder, window, |this, input, ev: &InputEvent, _, cx| {
@@ -275,7 +275,7 @@ impl Render for SettingsView {
                     .p(px(16.))
                     .gap(px(10.))
                     .bg(p.content_bg)
-                    .child(row(text::save_folder(), Some(text::save_folder_hint()), &look, div().w(px(220.)).child(Input::new(&self.folder))))
+                    .child(row(text::save_folder(), Some(text::save_folder_hint()), &look, div().w(px(240.)).child(Input::new(&self.folder))))
                     .child(row(
                         text::autosave(),
                         Some(text::autosave_hint()),
