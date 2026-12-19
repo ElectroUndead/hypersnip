@@ -282,6 +282,18 @@
   "en": "Save every snip automatically"
  },
  {
+  "id": "74596d72",
+  "key": "Copy as soon as a region is drawn",
+  "tr": "Copy as soon as a region is drawn",
+  "en": "Copy as soon as a region is drawn"
+ },
+ {
+  "id": "d3d03f12",
+  "key": "Skips the drawing tools: the snip goes straight to the clipboard",
+  "tr": "Skips the drawing tools: the snip goes straight to the clipboard",
+  "en": "Skips the drawing tools: the snip goes straight to the clipboard"
+ },
+ {
   "id": "95c55056",
   "key": "Off: a snip is only copied to the clipboard, and its notice offers Save",
   "tr": "Off: a snip is only copied to the clipboard, and its notice offers Save",

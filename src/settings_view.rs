@@ -311,6 +311,12 @@ impl Render for SettingsView {
                         &look,
                         switch("autosave", s.autosave, &look, cx, |this, cx| this.change(cx, |s| s.autosave = !s.autosave)),
                     ))
+                    .child(row(
+                        text::instant(),
+                        Some(text::instant_hint()),
+                        &look,
+                        switch("instant", s.instant, &look, cx, |this, cx| this.change(cx, |s| s.instant = !s.instant)),
+                    ))
                     .child(row(text::picture_format(), (s.format == Format::Webp).then(text::webp_note), &look, formats))
                     .when(s.format == Format::Jpeg, |d| d.child(row(text::jpeg_quality(), None, &look, quality)))
                     .child(row(

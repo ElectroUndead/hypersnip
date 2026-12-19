@@ -58,6 +58,9 @@ pub struct Settings {
     pub save_dir: String,
     /// Save every snip without asking (the notice's Save button is then not offered).
     pub autosave: bool,
+    /// A region is copied as soon as it is drawn, with no annotation step (the way Snipping Tool's Win+Shift+S works). Off: the
+    /// annotation bar comes up and Enter or Ctrl+C finishes the snip.
+    pub instant: bool,
     pub format: Format,
     /// JPEG quality, 1 to 100.
     pub quality: u8,
@@ -71,7 +74,7 @@ pub const DEFAULT_QUALITY: u8 = 90;
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { save_dir: String::new(), autosave: false, format: Format::Png, quality: DEFAULT_QUALITY, hotkey: String::new(), start_with_windows: false }
+        Settings { save_dir: String::new(), autosave: false, instant: false, format: Format::Png, quality: DEFAULT_QUALITY, hotkey: String::new(), start_with_windows: false }
     }
 }
 
@@ -86,6 +89,9 @@ impl Settings {
         }
         if let Some(v) = table.get("autosave").and_then(|v| v.as_bool()) {
             s.autosave = v;
+        }
+        if let Some(v) = table.get("instant").and_then(|v| v.as_bool()) {
+            s.instant = v;
         }
         if let Some(f) = table.get("format").and_then(|v| v.as_str()).and_then(Format::from_code) {
             s.format = f;
@@ -109,6 +115,7 @@ impl Settings {
         let mut t = toml::Table::new();
         t.insert("save_dir".into(), self.save_dir.clone().into());
         t.insert("autosave".into(), self.autosave.into());
+        t.insert("instant".into(), self.instant.into());
         t.insert("format".into(), self.format.code().into());
         t.insert("quality".into(), i64::from(self.quality).into());
         t.insert("hotkey".into(), self.hotkey.clone().into());
@@ -175,7 +182,7 @@ mod tests {
     #[test]
     fn the_defaults_do_nothing_beyond_the_clipboard() {
         let s = Settings::default();
-        assert!(!s.autosave && !s.start_with_windows);
+        assert!(!s.autosave && !s.instant && !s.start_with_windows);
         assert!(s.hotkey.is_empty() && s.save_dir.is_empty());
         assert_eq!((s.format, s.quality), (Format::Png, 90));
         assert_eq!(Settings::parse("").unwrap(), s);
@@ -183,7 +190,7 @@ mod tests {
 
     #[test]
     fn it_round_trips() {
-        let s = Settings { save_dir: r"D:\shots".into(), autosave: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true };
+        let s = Settings { save_dir: r"D:\shots".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true };
         assert_eq!(Settings::parse(&s.to_toml()).unwrap(), s);
     }
 

@@ -54,6 +54,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Save folder", "Save folder"),
     ("Empty: the Screenshots folder in Pictures", "Empty: the Screenshots folder in Pictures"),
     ("Save every snip automatically", "Save every snip automatically"),
+    ("Copy as soon as a region is drawn", "Copy as soon as a region is drawn"),
+    ("Skips the drawing tools: the snip goes straight to the clipboard", "Skips the drawing tools: the snip goes straight to the clipboard"),
     ("Off: a snip is only copied to the clipboard, and its notice offers Save", "Off: a snip is only copied to the clipboard, and its notice offers Save"),
     ("Picture format", "Picture format"),
     ("JPEG quality", "JPEG quality"),

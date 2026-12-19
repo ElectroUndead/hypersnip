@@ -73,6 +73,12 @@ pub fn autosave() -> &'static str {
 pub fn autosave_hint() -> &'static str {
     t!("Off: a snip is only copied to the clipboard, and its notice offers Save")
 }
+pub fn instant() -> &'static str {
+    t!("Copy as soon as a region is drawn")
+}
+pub fn instant_hint() -> &'static str {
+    t!("Skips the drawing tools: the snip goes straight to the clipboard")
+}
 pub fn picture_format() -> &'static str {
     t!("Picture format")
 }

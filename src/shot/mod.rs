@@ -547,6 +547,11 @@ pub(crate) fn select(region: Rect, cx: &mut App) {
     if state.read(cx).annot.is_some() {
         return;
     }
+    // (the setting that copies at once, as Snipping Tool does: asked for on Discord, 2026-12-19)
+    if cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.instant) {
+        take(region, cx);
+        return;
+    }
     let (monitors, limit) = {
         let st = state.read(cx);
         (st.model.monitors().to_vec(), st.model.limit())
