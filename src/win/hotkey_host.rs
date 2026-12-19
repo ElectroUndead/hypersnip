@@ -9,14 +9,48 @@ use std::thread::JoinHandle;
 use futures::channel::mpsc::UnboundedSender;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Input::KeyboardAndMouse::{HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, MSG, PostMessageW, PostQuitMessage, RegisterClassW, TranslateMessage, WM_APP,
     WM_CLOSE, WM_DESTROY, WM_HOTKEY, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR};
 
-use crate::hotkey::Hotkey;
+use crate::hotkey::{self, Hotkey};
+
+/// Clears the latched "pressed since last call" bit for keys that the capture field polls directly.
+pub fn clear_polled_keys() {
+    // SAFETY: GetAsyncKeyState takes any virtual-key code and has no side effects beyond clearing the least-significant bit.
+    unsafe {
+        for &vk in hotkey::POLL_VKS {
+            let _ = GetAsyncKeyState(vk as i32);
+        }
+    }
+}
+
+/// Returns a hotkey if one of [`hotkey::POLL_VKS`] (PrintScreen, ScrollLock, Pause) was pressed.
+pub fn poll_hotkey() -> Option<Hotkey> {
+    // SAFETY: GetAsyncKeyState is safe to call for any virtual-key code.
+    unsafe {
+        let vk = hotkey::POLL_VKS.iter().copied().find(|&vk| (GetAsyncKeyState(vk as i32) as u16 & 0x8001) != 0)?;
+        let mut mods = 0;
+        if GetAsyncKeyState(i32::from(VK_CONTROL.0)) < 0 {
+            mods |= hotkey::CTRL;
+        }
+        if GetAsyncKeyState(i32::from(VK_MENU.0)) < 0 {
+            mods |= hotkey::ALT;
+        }
+        if GetAsyncKeyState(i32::from(VK_SHIFT.0)) < 0 {
+            mods |= hotkey::SHIFT;
+        }
+        if GetAsyncKeyState(i32::from(VK_LWIN.0)) < 0 || GetAsyncKeyState(i32::from(VK_RWIN.0)) < 0 {
+            mods |= hotkey::WIN;
+        }
+        Some(Hotkey { mods, vk })
+    }
+}
 
 const WM_APPLY_HOTKEY: u32 = WM_APP + 2;
 const HOTKEY_ID: i32 = 1;
