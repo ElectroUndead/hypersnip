@@ -1,9 +1,10 @@
-<!-- HyperSnip logo, a PLACEHOLDER (the final one is the user's to choose): selection corners around the bolt of rustyfiles, in its ember #ff6a1a. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c2c31"/><stop offset="1" stop-color="#050506"/></linearGradient><linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/></linearGradient><linearGradient id="ember" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#ffd2a6"/><stop offset="1" stop-color="#ff6a1a"/></linearGradient></defs>
+<!-- HyperSnip logo: viewfinder corners around the bolt of rustyfiles (Lucide "zap", ISC), in its ember #ff6a1a. Chosen by the user 2026-12-19 (option A). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c2c31"/><stop offset="1" stop-color="#050506"/></linearGradient><linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/></linearGradient><radialGradient id="glow" cx="512" cy="530" r="380" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff6a1a" stop-opacity=".30"/><stop offset="1" stop-color="#ff6a1a" stop-opacity="0"/></radialGradient><linearGradient id="ember" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#ffd2a6"/><stop offset="1" stop-color="#ff6a1a"/></linearGradient></defs>
   <rect x="40" y="40" width="944" height="944" rx="230" fill="url(#tile)"/>
+  <rect x="40" y="40" width="944" height="944" rx="230" fill="url(#glow)"/>
   <rect x="42.5" y="42.5" width="939" height="939" rx="228" fill="none" stroke="url(#rim)" stroke-width="5"/>
-  <g stroke="#ff6a1a" stroke-width="56" stroke-linecap="round" stroke-linejoin="round" fill="none">
-    <path d="M268 392V268H392"/><path d="M632 268H756V392"/><path d="M756 632V756H632"/><path d="M392 756H268V632"/>
+  <g stroke="#ff6a1a" stroke-width="54" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M250 400V300a50 50 0 0 1 50-50H400"/><path d="M624 250H724a50 50 0 0 1 50 50V400"/><path d="M774 624V724a50 50 0 0 1-50 50H624"/><path d="M400 774H300a50 50 0 0 1-50-50V624"/>
   </g>
-  <path d="M13 2 4 14h7l-1 8 10-12h-7z" transform="translate(332 332) scale(15)" fill="url(#ember)" stroke="url(#ember)" stroke-width="1" stroke-linejoin="round"/>
+<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" transform="translate(332 332) scale(15)" fill="url(#ember)"/>
 </svg>
