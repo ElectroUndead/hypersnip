@@ -151,6 +151,9 @@ pub fn censor_name(mode: CensorMode) -> &'static str {
         CensorMode::Solid => t!("Solid block"),
     }
 }
+pub fn number_connect_tip() -> &'static str {
+    t!("Connect steps")
+}
 pub fn size_name(ix: usize) -> &'static str {
     match ix {
         0 => t!("Thin"),

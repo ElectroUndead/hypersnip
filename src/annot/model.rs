@@ -370,6 +370,53 @@ pub fn arrow_shape(a: PtF, b: PtF, width: f32) -> ArrowShape {
     ArrowShape { shaft_end: (b.0 - ux * head * 0.8, b.1 - uy * head * 0.8), tip: b, left: (base.0 - uy * half, base.1 + ux * half), right: (base.0 + uy * half, base.1 - ux * half) }
 }
 
+/// Connector arrows between consecutive numbered markers (`1 -> 2 -> 3`), trimmed to their circle edges.
+/// Overlapping or nearly-touching circles are skipped.
+pub fn step_connectors(items: &[Item]) -> Vec<(PtF, PtF, Color, f32)> {
+    let mut steps: Vec<(u32, PtF, f32, Color)> = items
+        .iter()
+        .filter_map(|it| match it.kind {
+            Kind::Number { at, n } => Some((n, at, it.width, it.color)),
+            _ => None,
+        })
+        .collect();
+    steps.sort_by_key(|s| s.0);
+    let mut out = Vec::new();
+    for pair in steps.windows(2) {
+        let (_, a_at, a_w, a_col) = pair[0];
+        let (_, b_at, b_w, _) = pair[1];
+        let (dx, dy) = (b_at.0 - a_at.0, b_at.1 - a_at.1);
+        let dist = (dx * dx + dy * dy).sqrt();
+        if dist > a_w + b_w + 6.0 {
+            let (ux, uy) = (dx / dist, dy / dist);
+            let start = (a_at.0 + ux * (a_w + 2.0), a_at.1 + uy * (a_w + 2.0));
+            let end = (b_at.0 - ux * (b_w + 2.0), b_at.1 - uy * (b_w + 2.0));
+            let stroke_w = (a_w * 0.18).max(2.0);
+            out.push((start, end, a_col, stroke_w));
+        }
+    }
+    out
+}
+
+/// Splits segment `a -> b` into dash segments of length `dash` separated by `gap`.
+pub fn dashed_segments(a: PtF, b: PtF, dash: f32, gap: f32) -> Vec<(PtF, PtF)> {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len = (dx * dx + dy * dy).sqrt();
+    if len <= f32::EPSILON || dash <= 0.0 {
+        return Vec::new();
+    }
+    let (ux, uy) = (dx / len, dy / len);
+    let step = dash + gap.max(0.0);
+    let mut out = Vec::new();
+    let mut pos = 0.0;
+    while pos < len {
+        let end = (pos + dash).min(len);
+        out.push(((a.0 + ux * pos, a.1 + uy * pos), (a.0 + ux * end, a.1 + uy * end)));
+        pos += step;
+    }
+    out
+}
+
 /// The distance from `p` to the segment `a`-`b`.
 pub fn dist_to_segment(p: PtF, a: PtF, b: PtF) -> f32 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
@@ -471,6 +518,8 @@ pub struct Doc {
     /// 0, 1 or 2: the three sizes.
     pub size: usize,
     pub censor: CensorMode,
+    /// Whether consecutive numbered markers (`1 -> 2 -> 3`) are linked with dashed connector arrows.
+    pub connect_steps: bool,
     /// The item being drawn now (not in `items` until the button comes up).
     pub draft: Option<Item>,
     /// The rectangle the crop tool is dragging (the snip's rectangle becomes it when the button comes up).
@@ -498,6 +547,7 @@ impl Doc {
             custom: None,
             size: 1,
             censor: CensorMode::Pixelate,
+            connect_steps: false,
             draft: None,
             crop_draft: None,
             editing: None,
@@ -726,6 +776,14 @@ impl Doc {
                 *mode = m;
             }
         }
+    }
+
+    pub fn set_connect_steps(&mut self, on: bool) {
+        self.connect_steps = on;
+    }
+
+    pub fn toggle_connect_steps(&mut self) {
+        self.connect_steps = !self.connect_steps;
     }
 
     // ---- the text being typed
@@ -1058,5 +1116,49 @@ mod tests {
         assert_eq!(Color(0, 0, 0).contrast(), Color(255, 255, 255));
         assert_eq!(Color(0xE5, 0x48, 0x4D).contrast(), Color(255, 255, 255));
         assert_eq!(Color(0xFF, 0xC5, 0x3D).contrast(), Color(0, 0, 0));
+    }
+
+    #[test]
+    fn step_connectors_sort_by_number_trim_to_edges_and_skip_overlapping() {
+        let mk = |id, at, n, width, color| Item { id, kind: Kind::Number { at, n }, color, width };
+        // fewer than 2 steps -> empty
+        assert!(step_connectors(&[]).is_empty());
+        assert!(step_connectors(&[mk(1, (10.0, 10.0), 1, 15.0, Color(255, 0, 0))]).is_empty());
+
+        // out-of-order steps 3, 1, 2 -> sorted 1 -> 2 -> 3
+        let items = vec![
+            mk(1, (300.0, 100.0), 3, 15.0, Color(0, 0, 255)),
+            mk(2, (100.0, 100.0), 1, 15.0, Color(255, 0, 0)),
+            mk(3, (200.0, 100.0), 2, 15.0, Color(0, 255, 0)),
+        ];
+        let conns = step_connectors(&items);
+        assert_eq!(conns.len(), 2);
+        // 1 -> 2: trimmed by radius + 2 = 17 on each side
+        assert!((conns[0].0.0 - 117.0).abs() < 1e-3 && (conns[0].0.1 - 100.0).abs() < 1e-3);
+        assert!((conns[0].1.0 - 183.0).abs() < 1e-3 && (conns[0].1.1 - 100.0).abs() < 1e-3);
+        assert_eq!(conns[0].2, Color(255, 0, 0));
+        assert!((conns[0].3 - (15.0 * 0.18)).abs() < 1e-3);
+        // 2 -> 3
+        assert!((conns[1].0.0 - 217.0).abs() < 1e-3);
+        assert!((conns[1].1.0 - 283.0).abs() < 1e-3);
+        assert_eq!(conns[1].2, Color(0, 255, 0));
+
+        // overlapping / too close circles (dist = 30 <= 15 + 15 + 6 = 36) -> skipped
+        let close = vec![
+            mk(1, (100.0, 100.0), 1, 15.0, Color(255, 0, 0)),
+            mk(2, (130.0, 100.0), 2, 15.0, Color(255, 0, 0)),
+        ];
+        assert!(step_connectors(&close).is_empty());
+    }
+
+    #[test]
+    fn dashed_segments_splits_segment_into_dashes() {
+        assert!(dashed_segments((0.0, 0.0), (0.0, 0.0), 6.0, 4.0).is_empty());
+        let segs = dashed_segments((0.0, 10.0), (25.0, 10.0), 6.0, 4.0);
+        // [0..6], [10..16], [20..25]
+        assert_eq!(segs.len(), 3);
+        assert!((segs[0].0.0 - 0.0).abs() < 1e-3 && (segs[0].1.0 - 6.0).abs() < 1e-3);
+        assert!((segs[1].0.0 - 10.0).abs() < 1e-3 && (segs[1].1.0 - 16.0).abs() < 1e-3);
+        assert!((segs[2].0.0 - 20.0).abs() < 1e-3 && (segs[2].1.0 - 25.0).abs() < 1e-3);
     }
 }
