@@ -91,7 +91,13 @@ pub fn claim(signal: Signal) -> Claim {
 
 /// Per user, so two people signed in at once each get their own HyperSnip.
 fn pipe_name(sid: &str) -> String {
-    format!(r"\\.\pipe\hypersnip-{sid}")
+    // HYPERSNIP_PIPE_TAG: a test copy with a resident of its own beside the user's, so the hand-over between two starts can be
+    // watched without touching theirs
+    let tag = std::env::var("HYPERSNIP_PIPE_TAG").ok().filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_alphanumeric()));
+    match tag {
+        Some(tag) => format!(r"\\.\pipe\hypersnip-{sid}-{tag}"),
+        None => format!(r"\\.\pipe\hypersnip-{sid}"),
+    }
 }
 
 /// Only this user and SYSTEM; `NW` for medium integrity lets an unelevated start write to an elevated instance's pipe.
