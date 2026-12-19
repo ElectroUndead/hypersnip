@@ -1,7 +1,12 @@
+<img src="assets/hypersnip-256.png" width="96" alt="HyperSnip logo">
+
 # HyperSnip
 
-A screen snip tool for Windows, written in Rust with GPUI: a [rustyfiles](https://github.com/gelenmedya/rustyfiles) add-on.
-Work in progress; the first step is rustyfiles' built-in snip as a program of its own.
+A screen snip tool for Windows, written in Rust with GPUI: a [rustyfiles](https://github.com/gelenmedya/rustyfiles) add-on,
+installed from rustyfiles' Settings › Add-ons.
+
+**Experimental.** It grows from rustyfiles' built-in snip; pinning, history, text recognition, scrolling capture and
+recording are planned. Please report what goes wrong in the [issues](https://github.com/gelenmedya/hypersnip/issues).
 
 * `hypersnip.exe` stays in the tray (Snip, Snip after a delay, Settings, Quit) and holds an optional global hotkey.
 * `hypersnip.exe --snip` takes a snip: it asks the running HyperSnip, or does one snip and ends when none runs.
@@ -18,3 +23,6 @@ Work in progress; the first step is rustyfiles' built-in snip as a program of it
 
 Settings live in `%APPDATA%\hypersnip\settings.toml` (`HYPERSNIP_CONFIG_DIR` for a test copy; `HYPERSNIP_MULTI_INSTANCE=1`
 lets a second copy run beside the first). Licence: MIT.
+
+Credits: the bolt in the logo is Lucide's "zap" (ISC); the interface font is Inal Sans (SIL OFL 1.1, see
+`assets/fonts/InalSans-OFL.txt`).
