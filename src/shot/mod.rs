@@ -798,6 +798,8 @@ enum Finish {
     CopyOnly,
     /// Ctrl+S and the Save button: copy and save.
     Save,
+    /// The Save As button: copy and ask for a folder/file path on the fly.
+    SaveAs,
 }
 
 /// A command of the session, from a key, a button or the test script.
@@ -870,6 +872,7 @@ pub(crate) fn annot_do(action: BarAction, cx: &mut App) {
         BarAction::Redo => annot_command(Command::Redo, cx),
         BarAction::Copy => annot_command(Command::Copy, cx),
         BarAction::Save => annot_command(Command::Save, cx),
+        BarAction::SaveAs => finish_annot(Finish::SaveAs, cx),
         BarAction::Close => cancel(cx),
         BarAction::Pin => {
             // The hook for step 1c (pin to the screen): until it exists the button copies, so that a click is never silent.
@@ -918,12 +921,13 @@ fn finish_annot(how: Finish, cx: &mut App) {
         Some((a.doc.sel, a.doc.items.clone()))
     });
     let Some((region, items)) = taken else { return };
-    let autosave = match how {
-        Finish::Default => None,
-        Finish::CopyOnly => Some(false),
-        Finish::Save => Some(true),
+    let (autosave, save_as) = match how {
+        Finish::Default => (None, false),
+        Finish::CopyOnly => (Some(false), false),
+        Finish::Save => (Some(true), false),
+        Finish::SaveAs => (Some(false), true),
     };
-    take_items(region, items, autosave, cx);
+    take_items(region, items, autosave, save_as, cx);
 }
 
 /// The overlay's windows close and the session ends. Returns what it held, so that the caller can still use its state.
@@ -1000,12 +1004,13 @@ pub(crate) fn ui_font(cx: &App) -> gpui::SharedString {
 
 /// The user took `region` (device px of the virtual screen) as it is: the overlay goes away at once and the rest happens on a thread.
 fn take(region: Rect, cx: &mut App) {
-    take_items(region, Vec::new(), None, cx);
+    take_items(region, Vec::new(), None, false, cx);
 }
 
 /// The snip is finished: `region` with `items` drawn on it. `autosave`: `Some` overrides the setting that saves every snip (Ctrl+C
-/// copies only, Ctrl+S saves too; Enter leaves it to the setting).
-fn take_items(region: Rect, items: Vec<Item>, autosave: Option<bool>, cx: &mut App) {
+/// copies only, Ctrl+S saves too; Enter leaves it to the setting). When `save_as` is true, opens the native Save As dialog so the user
+/// can pick any folder on the fly without changing the default save directory.
+fn take_items(region: Rect, items: Vec<Item>, autosave: Option<bool>, save_as: bool, cx: &mut App) {
     let Some(session) = close_session(cx) else { return };
     let (sources, monitors) = {
         let st = session.state.read(cx);
@@ -1025,10 +1030,23 @@ fn take_items(region: Rect, items: Vec<Item>, autosave: Option<bool>, cx: &mut A
     work_begin();
     let (tx, rx) = futures::channel::oneshot::channel();
     let spawned = std::thread::Builder::new().name("hypersnip-copy".into()).spawn(move || {
-        let made = finish::run(&sources, region, &items, &settings, &out);
+        let mut made = finish::run(&sources, region, &items, &settings, &out);
         // (the pictures go with this thread: the memory is back before the notice has been read)
         drop(sources);
-        let _ = tx.send(made);
+        let mut picked_dir = None;
+        if save_as && let Some(f) = &made.file {
+            let default_name = crate::snip::save::file_name(&out.stem, f.ext, &crate::snip::save::local_time());
+            if let Some(path) = crate::win::dialog::save_as(settings.save_as_initial_dir().as_deref(), &default_name, f.ext) {
+                let res = crate::snip::save::write_to_path(&path, &f.bytes).map_err(|e| e.to_string());
+                if let Ok(ref saved_path) = res
+                    && let Some(parent) = saved_path.parent().filter(|p| !p.as_os_str().is_empty())
+                {
+                    picked_dir = Some(parent.to_string_lossy().into_owned());
+                }
+                made.outcome.saved = Some(res);
+            }
+        }
+        let _ = tx.send((made, picked_dir));
     });
     if let Err(e) = spawned {
         // (the failure notice first: a `--snip` process ends when nothing is left, and the notice is what is left)
@@ -1038,10 +1056,28 @@ fn take_items(region: Rect, items: Vec<Item>, autosave: Option<bool>, cx: &mut A
     cx.spawn(async move |cx| {
         let made = rx.await;
         cx.update(|cx| match made {
-            Ok(m) => after_snip(m, on, monitors, cx),
+            Ok((m, picked_dir)) => {
+                if let Some(dir) = picked_dir
+                    && let Some(updated) = cx.try_global::<Settings>().map(|s| {
+                        let mut next = s.clone();
+                        next.last_save_as_dir = dir;
+                        next
+                    })
+                {
+                    cx.set_global(updated.clone());
+                    cx.background_executor()
+                        .spawn(async move {
+                            if let Err(e) = crate::settings::save(&updated) {
+                                log::warn!("the settings could not be written: {e}");
+                            }
+                        })
+                        .detach();
+                }
+                after_snip(m, on, monitors, cx);
+            }
             Err(_) => {
                 WORKING.fetch_sub(1, Ordering::Relaxed);
-                ended(cx)
+                ended(cx);
             }
         });
     })
