@@ -49,6 +49,7 @@ mod bar;
 mod finish;
 mod notice;
 mod overlay;
+mod pin;
 pub mod plan;
 mod toolbar;
 
@@ -71,6 +72,7 @@ use annotate::Annot;
 use finish::{Output, Source};
 use notice::NoticeView;
 use overlay::OverlayView;
+use pin::PinView;
 use toolbar::ToolbarView;
 
 
@@ -84,6 +86,8 @@ static STANDALONE: AtomicBool = AtomicBool::new(false);
 static END_WHEN_IDLE: AtomicBool = AtomicBool::new(false);
 /// Snips that wait out their delay (a timer is not a window or a thread, and must not be ended under).
 static DELAYED: AtomicUsize = AtomicUsize::new(0);
+/// Pinned screenshot windows currently open on the desktop.
+static PINNED: AtomicUsize = AtomicUsize::new(0);
 
 /// What the overlay's windows share: the model (the mode, the drag, the highlight) and the pictures.
 pub struct State {
@@ -139,10 +143,16 @@ pub(crate) fn hwnd_of(window: &Window) -> isize {
 fn ended(cx: &mut App) {
     if (STANDALONE.load(Ordering::Relaxed) || END_WHEN_IDLE.load(Ordering::Relaxed))
         && DELAYED.load(Ordering::Relaxed) == 0
+        && PINNED.load(Ordering::Relaxed) == 0
         && plan::nothing_left(CAPTURING.load(Ordering::Relaxed), WORKING.load(Ordering::Relaxed), cx.has_global::<Session>(), cx.has_global::<NoticeHost>())
     {
         cx.quit();
     }
+}
+
+pub(super) fn pin_closed(cx: &mut App) {
+    PINNED.fetch_sub(1, Ordering::Relaxed);
+    ended(cx);
 }
 
 /// Work that has to finish whatever becomes of the windows (a write to the disk) is counted from here...
@@ -521,6 +531,7 @@ pub(crate) fn test_step(step: crate::testhook::Step, cx: &mut App) {
         Step::Colour(c) => annot_do(BarAction::Colour(c), cx),
         Step::Size(ix) => annot_do(BarAction::Size(ix), cx),
         Step::Censor(m) => annot_do(BarAction::Censor(m), cx),
+        Step::Pin => annot_do(BarAction::Pin, cx),
     }
 }
 
@@ -760,11 +771,7 @@ pub(crate) fn annot_do(action: BarAction, cx: &mut App) {
         BarAction::Copy => annot_command(Command::Copy, cx),
         BarAction::Save => annot_command(Command::Save, cx),
         BarAction::Close => cancel(cx),
-        BarAction::Pin => {
-            // The hook for step 1c (pin to the screen): until it exists the button copies, so that a click is never silent.
-            log::info!("snip: pin is not built yet; copying");
-            annot_command(Command::Copy, cx);
-        }
+        BarAction::Pin => pin_annot(cx),
         BarAction::Colour(c) => {
             state.update(cx, |s, cx| {
                 if let Some(a) = s.annot.as_mut() {
@@ -813,6 +820,68 @@ fn finish_annot(how: Finish, cx: &mut App) {
         Finish::Save => Some(true),
     };
     take_items(region, items, autosave, cx);
+}
+
+/// Pins the annotated region as a borderless always-on-top window on the desktop.
+fn pin_annot(cx: &mut App) {
+    let Some(state) = cx.try_global::<Session>().map(|s| s.state.clone()) else { return };
+    let taken = state.update(cx, |s, _| {
+        let a = s.annot.as_mut()?;
+        a.doc.finish_edit();
+        a.gesture.abort(&mut a.doc);
+        Some((a.doc.sel, a.doc.items.clone()))
+    });
+    let Some((region, items)) = taken else { return };
+    let Some(session) = close_session(cx) else { return };
+    let (sources, monitors) = {
+        let st = session.state.read(cx);
+        (st.sources.clone(), st.model.monitors().to_vec())
+    };
+    drop(session);
+    let on = plan::notice_monitor(&region, &monitors);
+    work_begin();
+    let (tx, rx) = futures::channel::oneshot::channel();
+    let spawned = std::thread::Builder::new().name("hypersnip-pin".into()).spawn(move || {
+        let frame = finish::crop_annotated(&sources, region, &items);
+        drop(sources);
+        let _ = tx.send(frame);
+    });
+    if let Err(e) = spawned {
+        log::warn!("snip: the pin thread could not be started: {e}");
+        return work_end(cx);
+    }
+    cx.spawn(async move |cx| {
+        let frame = rx.await;
+        cx.update(|cx| {
+            WORKING.fetch_sub(1, Ordering::Relaxed);
+            match frame {
+                Ok(Some(f)) => open_pin(f, region, on, &monitors, cx),
+                _ => ended(cx),
+            }
+        });
+    })
+    .detach();
+}
+
+fn open_pin(frame: crate::snip::frame::Frame, region: Rect, on: usize, monitors: &[Monitor], cx: &mut App) {
+    let Some(m) = monitors.get(on) else { return ended(cx) };
+    let (width, height) = (frame.width, frame.height);
+    let Some(src) = Source::from_frame(region, frame) else { return ended(cx) };
+    let image = src.image;
+    let infos = crate::win::monitors::list();
+    let (x, y, w, h) = crate::win::monitors::logical_bounds(region, m.scale);
+    let opts = hidden_popup(x, y, w, h, display_of(m, &infos, cx), WindowBackgroundAppearance::Opaque);
+    PINNED.fetch_add(1, Ordering::Relaxed);
+    let handle = match cx.open_window_sync(opts, move |_window, cx| cx.new(|cx| PinView::new(image, width, height, cx))) {
+        Ok(h) => h,
+        Err(e) => {
+            PINNED.fetch_sub(1, Ordering::Relaxed);
+            log::warn!("snip: the pinned window could not be made: {e:#}");
+            return ended(cx);
+        }
+    };
+    let Ok(hwnd) = handle.update(cx, |_, window, _| hwnd_of(window)) else { return };
+    pin::place_pinned(hwnd, region);
 }
 
 /// The overlay's windows close and the session ends. Returns what it held, so that the caller can still use its state.
