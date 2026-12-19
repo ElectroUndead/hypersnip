@@ -136,6 +136,31 @@ pub enum CensorMode {
     Solid,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum NumberStyle {
+    #[default]
+    Digits,
+    Letters,
+}
+
+/// Formats a step number according to its style (1 -> "1" or "A", 27 -> "27" or "AA").
+pub fn format_step(n: u32, style: NumberStyle) -> String {
+    match style {
+        NumberStyle::Digits => n.to_string(),
+        NumberStyle::Letters => {
+            let mut v = n.max(1);
+            let mut chars = Vec::new();
+            while v > 0 {
+                v -= 1;
+                chars.push((b'A' + (v % 26) as u8) as char);
+                v /= 26;
+            }
+            chars.reverse();
+            chars.into_iter().collect()
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     Arrow { a: PtF, b: PtF },
@@ -146,7 +171,7 @@ pub enum Kind {
     Text { at: PtF, text: String, ext: (f32, f32) },
     Pencil(Vec<PtF>),
     Marker(Vec<PtF>),
-    Number { at: PtF, n: u32 },
+    Number { at: PtF, n: u32, style: NumberStyle },
     Censor { r: FRect, mode: CensorMode },
     Spotlight(FRect),
 }
@@ -247,7 +272,7 @@ impl Item {
             Kind::Text { at, text, ext } => Kind::Text { at: mv(*at), text: text.clone(), ext: *ext },
             Kind::Pencil(v) => Kind::Pencil(v.iter().map(|p| mv(*p)).collect()),
             Kind::Marker(v) => Kind::Marker(v.iter().map(|p| mv(*p)).collect()),
-            Kind::Number { at, n } => Kind::Number { at: mv(*at), n: *n },
+            Kind::Number { at, n, style } => Kind::Number { at: mv(*at), n: *n, style: *style },
             Kind::Censor { r, mode } => Kind::Censor { r: r.translate(d), mode: *mode },
             Kind::Spotlight(r) => Kind::Spotlight(r.translate(d)),
         };
@@ -449,6 +474,7 @@ struct Snap {
     sel: Rect,
     items: Vec<Item>,
     next_id: u32,
+    number_next: u32,
 }
 
 const HISTORY: usize = 100;
@@ -471,6 +497,9 @@ pub struct Doc {
     /// 0, 1 or 2: the three sizes.
     pub size: usize,
     pub censor: CensorMode,
+    /// Next step number to place with the Number tool.
+    pub number_next: u32,
+    pub number_style: NumberStyle,
     /// The item being drawn now (not in `items` until the button comes up).
     pub draft: Option<Item>,
     /// The rectangle the crop tool is dragging (the snip's rectangle becomes it when the button comes up).
@@ -498,6 +527,8 @@ impl Doc {
             custom: None,
             size: 1,
             censor: CensorMode::Pixelate,
+            number_next: 1,
+            number_style: NumberStyle::Digits,
             draft: None,
             crop_draft: None,
             editing: None,
@@ -529,7 +560,7 @@ impl Doc {
     }
 
     fn snap(&self) -> Snap {
-        Snap { sel: self.sel, items: self.items.clone(), next_id: self.next_id }
+        Snap { sel: self.sel, items: self.items.clone(), next_id: self.next_id, number_next: self.number_next }
     }
 
     /// Call BEFORE a change: what is now becomes the state an undo returns to, and what was undone can no longer be redone.
@@ -546,6 +577,7 @@ impl Doc {
         self.sel = s.sel;
         self.items = s.items;
         self.next_id = s.next_id;
+        self.number_next = s.number_next;
         self.draft = None;
         self.crop_draft = None;
         self.editing = None;
@@ -649,24 +681,65 @@ impl Doc {
     /// Puts a finished item on top, as one history step. Returns its id.
     pub fn add(&mut self, item: Item) -> u32 {
         self.push_undo();
+        if let Kind::Number { n, .. } = item.kind {
+            self.number_next = n.saturating_add(1);
+        }
         let id = item.id;
         self.items.push(item);
         id
     }
 
-    /// The next number of a numbered marker: one more than the highest on the picture.
+    /// The next number of a numbered marker.
     pub fn next_number(&self) -> u32 {
-        self.items.iter().filter_map(|i| if let Kind::Number { n, .. } = i.kind { Some(n) } else { None }).max().unwrap_or(0) + 1
+        self.number_next.max(1)
+    }
+
+    pub fn step_number_next(&mut self, delta: i32) {
+        self.number_next = self.number_next.saturating_add_signed(delta).max(1);
+    }
+
+    pub fn reset_number(&mut self) {
+        self.number_next = 1;
+    }
+
+    pub fn set_number_style(&mut self, style: NumberStyle) {
+        self.number_style = style;
+        if let Some(id) = self.selected
+            && self.item(id).is_some_and(|i| matches!(i.kind, Kind::Number { style: s, .. } if s != style))
+        {
+            self.push_undo();
+            if let Some(Item { kind: Kind::Number { style: s, .. }, .. }) = self.item_mut(id) {
+                *s = style;
+            }
+        }
     }
 
     pub fn delete_selected(&mut self) -> bool {
         let Some(id) = self.selected else { return false };
-        if self.item(id).is_none() {
+        let Some(item) = self.item(id) else {
             return false;
-        }
+        };
+        let deleted_number = match item.kind {
+            Kind::Number { n, style, .. } => Some((n, style)),
+            _ => None,
+        };
         self.finish_edit();
         self.push_undo();
         self.items.retain(|i| i.id != id);
+        if let Some((deleted_n, deleted_style)) = deleted_number {
+            // Keep step sequences contiguous after deleting an earlier marker.
+            for it in &mut self.items {
+                if let Kind::Number { n, style, .. } = &mut it.kind
+                    && *style == deleted_style
+                    && *n > deleted_n
+                {
+                    *n -= 1;
+                }
+            }
+            if self.number_next > deleted_n {
+                self.number_next = (self.number_next - 1).max(1);
+            }
+        }
         self.selected = None;
         true
     }
@@ -906,19 +979,60 @@ mod tests {
     }
 
     #[test]
-    fn a_numbered_marker_counts_on_from_the_highest_even_after_a_delete() {
+    fn format_step_handles_digits_and_excel_letters() {
+        assert_eq!(format_step(1, NumberStyle::Digits), "1");
+        assert_eq!(format_step(10, NumberStyle::Digits), "10");
+        assert_eq!(format_step(0, NumberStyle::Letters), "A");
+        assert_eq!(format_step(1, NumberStyle::Letters), "A");
+        assert_eq!(format_step(2, NumberStyle::Letters), "B");
+        assert_eq!(format_step(26, NumberStyle::Letters), "Z");
+        assert_eq!(format_step(27, NumberStyle::Letters), "AA");
+    }
+
+    #[test]
+    fn deleting_a_numbered_marker_renumbers_following_steps_and_undo_restores_them() {
         let mut d = doc();
         d.tool = Tool::Number;
-        for k in 1..=3 {
+        for k in 1..=4 {
             assert_eq!(d.next_number(), k);
-            let it = d.new_item(Kind::Number { at: (150. + 40. * k as f32, 150.), n: k });
+            let it = d.new_item(Kind::Number { at: (150. + 40. * k as f32, 150.), n: k, style: d.number_style });
             d.add(it);
         }
+        assert_eq!(d.next_number(), 5);
         d.selected = Some(d.items[1].id);
         assert!(d.delete_selected());
-        assert_eq!(d.next_number(), 4, "the gap is not filled: the numbers already on the picture keep their meaning");
-        d.undo();
-        assert_eq!(d.items.len(), 3);
+        let ns: Vec<u32> = d.items.iter().filter_map(|i| if let Kind::Number { n, .. } = i.kind { Some(n) } else { None }).collect();
+        assert_eq!(ns, vec![1, 2, 3]);
+        assert_eq!(d.next_number(), 4);
+        assert!(d.undo());
+        let restored: Vec<u32> = d.items.iter().filter_map(|i| if let Kind::Number { n, .. } = i.kind { Some(n) } else { None }).collect();
+        assert_eq!(restored, vec![1, 2, 3, 4]);
+        assert_eq!(d.next_number(), 5);
+    }
+
+    #[test]
+    fn number_counter_controls_step_reset_and_switch_style() {
+        let mut d = doc();
+        assert_eq!(d.next_number(), 1);
+        d.step_number_next(-1);
+        assert_eq!(d.next_number(), 1, "clamped at 1");
+        d.step_number_next(1);
+        d.step_number_next(1);
+        assert_eq!(d.next_number(), 3);
+        d.reset_number();
+        assert_eq!(d.next_number(), 1);
+
+        d.tool = Tool::Number;
+        let it = d.new_item(Kind::Number { at: (200., 200.), n: 1, style: NumberStyle::Digits });
+        let id = d.add(it);
+        d.selected = Some(id);
+        let depth_before = d.undo_depth();
+        d.set_number_style(NumberStyle::Letters);
+        assert_eq!(d.number_style, NumberStyle::Letters);
+        assert_eq!(d.item(id).unwrap().kind, Kind::Number { at: (200., 200.), n: 1, style: NumberStyle::Letters });
+        assert_eq!(d.undo_depth(), depth_before + 1);
+        assert!(d.undo());
+        assert_eq!(d.item(id).unwrap().kind, Kind::Number { at: (200., 200.), n: 1, style: NumberStyle::Digits });
     }
 
     #[test]
@@ -1048,7 +1162,7 @@ mod tests {
         assert!((b.1).abs() < 1e-3, "Shift: a step of 45 degrees, here the horizontal");
         let r = Item { id: 2, kind: Kind::Rect(FRect { l: 0., t: 0., r: 10., b: 10. }), color: Color(0, 0, 0), width: 3. };
         assert_eq!(r.grips().len(), 8);
-        let t = Item { id: 3, kind: Kind::Number { at: (0., 0.), n: 1 }, color: Color(0, 0, 0), width: 3. };
+        let t = Item { id: 3, kind: Kind::Number { at: (0., 0.), n: 1, style: NumberStyle::Digits }, color: Color(0, 0, 0), width: 3. };
         assert!(t.grips().is_empty());
     }
 

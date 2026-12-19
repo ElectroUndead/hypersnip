@@ -165,9 +165,11 @@ pub fn layer(a: &Annot, m: Monitor, win_w: f32, win_h: f32, accent: Hsla) -> imp
                         .child(shown),
                 );
             }
-            Kind::Number { at, n } => {
+            Kind::Number { at, n, style } => {
                 let c = lp(&m, *at);
                 let r = it.width / s;
+                let label = model::format_step(*n, *style);
+                let scale = if label.len() >= 2 { 0.92 } else { 1.15 };
                 inner = inner.child(
                     div()
                         .absolute()
@@ -179,9 +181,9 @@ pub fn layer(a: &Annot, m: Monitor, win_w: f32, win_h: f32, accent: Hsla) -> imp
                         .justify_center()
                         .font_family(FAMILY)
                         .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(r * 1.15))
+                        .text_size(px(r * scale))
                         .text_color(hsla_of(it.color.contrast(), 1.0))
-                        .child(n.to_string()),
+                        .child(label),
                 );
             }
             _ => {}

@@ -39,6 +39,10 @@ pub const EN: &[(&str, &str)] = &[
     ("Copy and save (Ctrl+S)", "Copy and save (Ctrl+S)"),
     ("Pin to the screen", "Pin to the screen"),
     ("Close (Esc)", "Close (Esc)"),
+    ("Previous step", "Previous step"),
+    ("Next step", "Next step"),
+    ("Reset step counter to 1", "Reset step counter to 1"),
+    ("Switch between numbers and letters", "Switch between numbers and letters"),
     // the notice
     ("Copied to the clipboard", "Copied to the clipboard"),
     ("Copied to the clipboard and saved", "Copied to the clipboard and saved"),
