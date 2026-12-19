@@ -146,7 +146,7 @@ pub enum Kind {
     Text { at: PtF, text: String, ext: (f32, f32) },
     Pencil(Vec<PtF>),
     Marker(Vec<PtF>),
-    Number { at: PtF, n: u32 },
+    Number { at: PtF, n: u32, label: String, label_ext: (f32, f32) },
     Censor { r: FRect, mode: CensorMode },
     Spotlight(FRect),
 }
@@ -183,6 +183,28 @@ pub fn text_extent(text: &str, em: f32) -> (f32, f32) {
     (w.max(em * 0.5), h)
 }
 
+/// The font size of a numbered marker's optional label, in device px.
+pub fn step_label_font(radius: f32) -> f32 {
+    (radius * 0.95).max(11.0)
+}
+
+/// The unified rounded capsule rect for a numbered marker with a label (or while editing its label).
+/// Returns `None` when the marker has no label and is not being edited.
+pub fn step_label_pill(at: PtF, radius: f32, label: &str, label_ext: (f32, f32), editing: bool) -> Option<FRect> {
+    if label.is_empty() && !editing {
+        return None;
+    }
+    let pad_left = radius * 0.35;
+    let pad_right = radius * 0.65;
+    let text_w = if label.is_empty() { step_label_font(radius) * 0.6 } else { label_ext.0 };
+    Some(FRect {
+        l: at.0 - radius,
+        t: at.1 - radius,
+        r: at.0 + radius + pad_left + text_w + pad_right,
+        b: at.1 + radius,
+    })
+}
+
 impl Item {
     /// The area the item covers, with its stroke (for the handles' box, hit-testing and the selection frame).
     pub fn bounds(&self) -> FRect {
@@ -202,7 +224,10 @@ impl Item {
             Kind::Censor { r, .. } => *r,
             Kind::Text { at, ext, .. } => FRect { l: at.0, t: at.1, r: at.0 + ext.0, b: at.1 + ext.1 },
             Kind::Pencil(v) | Kind::Marker(v) => pts(v),
-            Kind::Number { at, .. } => FRect { l: at.0 - self.width, t: at.1 - self.width, r: at.0 + self.width, b: at.1 + self.width },
+            Kind::Number { at, label, label_ext, .. } => {
+                step_label_pill(*at, self.width, label, *label_ext, false)
+                    .unwrap_or(FRect { l: at.0 - self.width, t: at.1 - self.width, r: at.0 + self.width, b: at.1 + self.width })
+            }
         };
         r.inflate(pad)
     }
@@ -232,7 +257,10 @@ impl Item {
             Kind::Text { .. } | Kind::Censor { .. } | Kind::Spotlight(_) => self.bounds().inflate(tol).contains(p),
             Kind::Pencil(v) => polyline_hit(v, p, half + tol),
             Kind::Marker(v) => polyline_hit(v, p, half * MARKER_FACTOR + tol),
-            Kind::Number { at, .. } => ((p.0 - at.0).powi(2) + (p.1 - at.1).powi(2)).sqrt() <= self.width + tol,
+            Kind::Number { at, label, label_ext, .. } => {
+                ((p.0 - at.0).powi(2) + (p.1 - at.1).powi(2)).sqrt() <= self.width + tol
+                    || step_label_pill(*at, self.width, label, *label_ext, false).is_some_and(|pill| pill.inflate(tol).contains(p))
+            }
         }
     }
 
@@ -247,7 +275,7 @@ impl Item {
             Kind::Text { at, text, ext } => Kind::Text { at: mv(*at), text: text.clone(), ext: *ext },
             Kind::Pencil(v) => Kind::Pencil(v.iter().map(|p| mv(*p)).collect()),
             Kind::Marker(v) => Kind::Marker(v.iter().map(|p| mv(*p)).collect()),
-            Kind::Number { at, n } => Kind::Number { at: mv(*at), n: *n },
+            Kind::Number { at, n, label, label_ext } => Kind::Number { at: mv(*at), n: *n, label: label.clone(), label_ext: *label_ext },
             Kind::Censor { r, mode } => Kind::Censor { r: r.translate(d), mode: *mode },
             Kind::Spotlight(r) => Kind::Spotlight(r.translate(d)),
         };
@@ -709,8 +737,14 @@ impl Doc {
             self.push_undo();
             if let Some(i) = self.item_mut(id) {
                 i.width = w;
-                if let Kind::Text { text, ext, .. } = &mut i.kind {
-                    *ext = text_extent(text, w);
+                match &mut i.kind {
+                    Kind::Text { text, ext, .. } => {
+                        *ext = text_extent(text, w);
+                    }
+                    Kind::Number { label, label_ext, .. } => {
+                        *label_ext = if label.is_empty() { (0.0, 0.0) } else { text_extent(label, step_label_font(w)) };
+                    }
+                    _ => {}
                 }
             }
         }
@@ -748,13 +782,13 @@ impl Doc {
         id
     }
 
-    /// An existing text is typed into again.
+    /// An existing text or numbered marker label is typed into again.
     pub fn edit_text(&mut self, id: u32) {
         if self.editing == Some(id) {
             return;
         }
         self.finish_edit();
-        if matches!(self.item(id).map(|i| &i.kind), Some(Kind::Text { .. })) {
+        if matches!(self.item(id).map(|i| &i.kind), Some(Kind::Text { .. } | Kind::Number { .. })) {
             self.push_undo();
             self.editing = Some(id);
             self.edit_fresh = false;
@@ -765,17 +799,25 @@ impl Doc {
     fn with_text(&mut self, f: impl FnOnce(&mut String)) -> bool {
         let Some(id) = self.editing else { return false };
         let Some(i) = self.item_mut(id) else { return false };
-        let em = i.width;
-        if let Kind::Text { text, ext, .. } = &mut i.kind {
-            f(text);
-            *ext = text_extent(text, em);
-            return true;
+        let w = i.width;
+        match &mut i.kind {
+            Kind::Text { text, ext, .. } => {
+                f(text);
+                *ext = text_extent(text, w);
+                true
+            }
+            Kind::Number { label, label_ext, .. } => {
+                f(label);
+                *label_ext = if label.is_empty() { (0.0, 0.0) } else { text_extent(label, step_label_font(w)) };
+                true
+            }
+            _ => false,
         }
-        false
     }
 
     pub fn type_text(&mut self, s: &str) -> bool {
-        let clean: String = s.chars().filter(|c| !c.is_control() || *c == '\n').collect();
+        let single_line = self.editing.and_then(|id| self.item(id)).is_some_and(|i| matches!(i.kind, Kind::Number { .. }));
+        let clean: String = s.chars().filter(|c| !c.is_control() || (!single_line && *c == '\n')).collect();
         if clean.is_empty() {
             return false;
         }
@@ -789,8 +831,24 @@ impl Doc {
     }
 
     /// Ends the typing. A text with nothing in it is dropped (with the history step of its making, when it was made by this edit).
+    /// A numbered marker is never dropped when its label is cleared.
     pub fn finish_edit(&mut self) {
         let Some(id) = self.editing.take() else { return };
+        if matches!(self.item(id).map(|i| &i.kind), Some(Kind::Number { .. })) {
+            if let Some(Item { kind: Kind::Number { label, label_ext, .. }, .. }) = self.item_mut(id)
+                && label.trim().is_empty()
+            {
+                label.clear();
+                *label_ext = (0.0, 0.0);
+            }
+            if let (Some(snap), Some(now)) = (self.undo.last(), self.item(id))
+                && snap.items.iter().find(|i| i.id == id) == Some(now)
+            {
+                self.undo.pop();
+            }
+            self.edit_fresh = false;
+            return;
+        }
         let empty = matches!(self.item(id).map(|i| &i.kind), Some(Kind::Text { text, .. }) if text.trim().is_empty());
         if empty {
             self.items.retain(|i| i.id != id);
@@ -911,7 +969,7 @@ mod tests {
         d.tool = Tool::Number;
         for k in 1..=3 {
             assert_eq!(d.next_number(), k);
-            let it = d.new_item(Kind::Number { at: (150. + 40. * k as f32, 150.), n: k });
+            let it = d.new_item(Kind::Number { at: (150. + 40. * k as f32, 150.), n: k, label: String::new(), label_ext: (0.0, 0.0) });
             d.add(it);
         }
         d.selected = Some(d.items[1].id);
@@ -1048,7 +1106,7 @@ mod tests {
         assert!((b.1).abs() < 1e-3, "Shift: a step of 45 degrees, here the horizontal");
         let r = Item { id: 2, kind: Kind::Rect(FRect { l: 0., t: 0., r: 10., b: 10. }), color: Color(0, 0, 0), width: 3. };
         assert_eq!(r.grips().len(), 8);
-        let t = Item { id: 3, kind: Kind::Number { at: (0., 0.), n: 1 }, color: Color(0, 0, 0), width: 3. };
+        let t = Item { id: 3, kind: Kind::Number { at: (0., 0.), n: 1, label: String::new(), label_ext: (0.0, 0.0) }, color: Color(0, 0, 0), width: 3. };
         assert!(t.grips().is_empty());
     }
 
@@ -1058,5 +1116,65 @@ mod tests {
         assert_eq!(Color(0, 0, 0).contrast(), Color(255, 255, 255));
         assert_eq!(Color(0xE5, 0x48, 0x4D).contrast(), Color(255, 255, 255));
         assert_eq!(Color(0xFF, 0xC5, 0x3D).contrast(), Color(0, 0, 0));
+    }
+
+    #[test]
+    fn step_number_label_editing_keeps_marker_on_clear_ignores_newlines_and_undoes() {
+        let mut d = doc();
+        d.tool = Tool::Number;
+        let it = d.new_item(Kind::Number { at: (200., 200.), n: 1, label: String::new(), label_ext: (0.0, 0.0) });
+        let id = d.add(it);
+        assert!(step_label_pill((200., 200.), 15.0, "", (0.0, 0.0), false).is_none());
+        assert!(step_label_pill((200., 200.), 15.0, "", (0.0, 0.0), true).is_some());
+
+        // edit label: single-line, backspace works, one undo step
+        d.edit_text(id);
+        assert_eq!(d.editing, Some(id));
+        assert!(d.type_text("Click\nHere!"));
+        assert!(d.backspace());
+        d.finish_edit();
+        assert!(d.editing.is_none());
+        let Kind::Number { label, label_ext, .. } = &d.item(id).unwrap().kind else { panic!() };
+        assert_eq!(label, "ClickHere");
+        assert!(label_ext.0 > 0.0 && label_ext.1 > 0.0);
+
+        // bounds and hit cover the pill area
+        let it = d.item(id).unwrap();
+        let b = it.bounds();
+        assert!(b.r > 200. + it.width + 10.0, "bounds extend across pill: {b:?}");
+        assert!(it.hit((b.r - 4.0, 200.), 0.0), "pill right side is hit");
+        assert!(!it.hit((b.r + 20.0, 200.), 2.0), "far outside pill is not hit");
+
+        // moved preserves label and label_ext
+        let moved = it.moved((10.0, -5.0));
+        let Kind::Number { at, label: ml, label_ext: me, .. } = &moved.kind else { panic!() };
+        assert_eq!(*at, (210., 195.));
+        assert_eq!(ml, "ClickHere");
+        assert_eq!(*me, *label_ext);
+
+        // undo/redo restores previous label
+        assert!(d.undo());
+        let Kind::Number { label, .. } = &d.item(id).unwrap().kind else { panic!() };
+        assert!(label.is_empty());
+        assert!(d.redo());
+        let Kind::Number { label, .. } = &d.item(id).unwrap().kind else { panic!() };
+        assert_eq!(label, "ClickHere");
+
+        // no-op edit pops its undo snapshot
+        let depth = d.undo.len();
+        d.edit_text(id);
+        d.finish_edit();
+        assert_eq!(d.undo.len(), depth);
+
+        // clearing label never deletes the numbered marker
+        d.edit_text(id);
+        for _ in 0..9 {
+            d.backspace();
+        }
+        d.type_text("   ");
+        d.finish_edit();
+        let Kind::Number { label, label_ext, .. } = &d.item(id).expect("marker kept").kind else { panic!() };
+        assert!(label.is_empty());
+        assert_eq!(*label_ext, (0.0, 0.0));
     }
 }
