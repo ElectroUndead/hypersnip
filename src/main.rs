@@ -3,6 +3,7 @@
 #[cfg(not(windows))]
 compile_error!("HyperSnip is a Windows screen snip tool");
 
+mod annot;
 mod args;
 mod blocking;
 mod glass;

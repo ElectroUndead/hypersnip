@@ -12,7 +12,7 @@ use crate::rect::Rect;
 use crate::snip::geom::{self, Pt};
 use crate::snip::model::{self, Outcome};
 
-use super::{State, plan};
+use super::{Ptr, State, annotate, plan};
 
 /// How dark the dim is: black at this opacity over the frozen picture.
 const DIM: f32 = 0.5;
@@ -45,10 +45,27 @@ impl OverlayView {
         geom::to_screen(&m, (f32::from(pos.x), f32::from(pos.y)))
     }
 
-    fn moved(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
+    /// Whether a region is chosen and the snip is being annotated: the pointer then goes to the annotation session.
+    fn annotating(&self, cx: &App) -> bool {
+        self.state.read(cx).annot.is_some()
+    }
+
+    /// A pointer position of this window as a point of the virtual screen, keeping the fraction (a stroke is not snapped to pixels).
+    fn to_screen_f(&self, pos: Point<Pixels>, cx: &App) -> (f32, f32) {
+        let m = self.state.read(cx).model.monitors()[self.ix];
+        let s = if m.scale.is_finite() && m.scale > 0.0 { m.scale } else { 1.0 };
+        (m.rect.left as f32 + f32::from(pos.x) * s, m.rect.top as f32 + f32::from(pos.y) * s)
+    }
+
+    fn moved(&mut self, pos: Point<Pixels>, shift: bool, cx: &mut Context<Self>) {
         if self.pointer != Some(pos) {
             self.pointer = Some(pos);
             cx.notify();
+        }
+        if self.annotating(cx) {
+            let p = self.to_screen_f(pos, cx);
+            super::annot_pointer(Ptr::Move, p, shift, cx);
+            return;
         }
         let p = self.to_screen(pos, cx);
         if self.last == Some(p) {
@@ -61,7 +78,12 @@ impl OverlayView {
         });
     }
 
-    fn pressed(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
+    fn pressed(&mut self, pos: Point<Pixels>, shift: bool, cx: &mut Context<Self>) {
+        if self.annotating(cx) {
+            let p = self.to_screen_f(pos, cx);
+            super::annot_pointer(Ptr::Down, p, shift, cx);
+            return;
+        }
         let p = self.to_screen(pos, cx);
         self.last = Some(p);
         self.state.update(cx, |s, cx| {
@@ -70,7 +92,12 @@ impl OverlayView {
         });
     }
 
-    fn released(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
+    fn released(&mut self, pos: Point<Pixels>, shift: bool, cx: &mut Context<Self>) {
+        if self.annotating(cx) {
+            let p = self.to_screen_f(pos, cx);
+            super::annot_pointer(Ptr::Up, p, shift, cx);
+            return;
+        }
         let p = self.to_screen(pos, cx);
         self.last = Some(p);
         let outcome = self.state.update(cx, |s, cx| {
@@ -80,13 +107,18 @@ impl OverlayView {
         });
         // (windows are closed from outside the handler of one of their own events)
         match outcome {
-            Outcome::Take(region) => cx.defer(move |cx| super::take(region, cx)),
+            Outcome::Take(region) => cx.defer(move |cx| super::select(region, cx)),
             Outcome::Cancel => cx.defer(super::cancel),
             Outcome::Pending => {}
         }
     }
 
     fn cancelled(&mut self, cx: &mut Context<Self>) {
+        if self.annotating(cx) {
+            // (a right click is Escape: it ends the typing, then the selection, and only then the snip)
+            cx.defer(|cx| super::annot_command(crate::annot::input::Command::Escape, cx));
+            return;
+        }
         self.state.update(cx, |s, _| {
             s.model.cancel();
         });
@@ -103,9 +135,15 @@ impl Render for OverlayView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let size = window.viewport_size();
         let (w, h) = (f32::from(size.width), f32::from(size.height));
-        let (m, target, limit, mode, dragging) = {
+        let accent_colour = accent(cx);
+        let (m, target, limit, mode, dragging, annotating, layer, handles) = {
             let st = self.state.read(cx);
-            (st.model.monitors()[self.ix], st.model.highlight(), st.model.limit(), st.model.mode(), st.model.dragging())
+            let m = st.model.monitors()[self.ix];
+            match st.annot.as_ref() {
+                // (annotating: the snip's rectangle is the clear one, with its handles, and the annotations over it)
+                Some(a) => (m, Some(a.doc.sel), st.model.limit(), st.model.mode(), false, true, Some(annotate::layer(a, m, w, h, accent_colour)), annotate::sel_handles(&a.doc, m, accent_colour)),
+                None => (m, st.model.highlight(), st.model.limit(), st.model.mode(), st.model.dragging(), false, None, Vec::new()),
+            }
         };
         let hole = target.map(|r| geom::to_local(&m, r));
         let dim: Hsla = hsla(0.0, 0.0, 0.0, DIM);
@@ -122,10 +160,12 @@ impl Render for OverlayView {
         for (x, y, sw, sh) in plan::dim_strips(w, h, hole) {
             root = root.child(div().absolute().left(px(x)).top(px(y)).w(px(sw)).h(px(sh)).bg(dim));
         }
-        if let Some((x, y, hw, hh)) = hole.and_then(|r| plan::clip_to(r, w, h)) {
+        // (annotating: the outline is painted by the annotation layer, whole and clipped by the window, so that the edge where a
+        // snip crosses from one monitor to the next is not drawn as if it were the snip's own)
+        if let Some((x, y, hw, hh)) = hole.and_then(|r| plan::clip_to(r, w, h)).filter(|_| !annotating) {
             // the outline: thicker around a window (it points at a thing) than around a region that is being dragged
             let outline = div().absolute().left(px(x)).top(px(y)).w(px(hw)).h(px(hh)).border_color(accent(cx));
-            let thing = mode == model::Mode::Window || (mode == model::Mode::Region && !dragging);
+            let thing = !annotating && (mode == model::Mode::Window || (mode == model::Mode::Region && !dragging));
             root = root.child(if thing { outline.border_4() } else { outline.border_1() });
         }
         if let Some(r) = target {
@@ -154,10 +194,13 @@ impl Render for OverlayView {
                 );
             }
         }
+        if let Some(layer) = layer {
+            root = root.child(layer).children(handles);
+        }
         if let Some(at) = self.pointer {
             root = root.children(cross_at(at));
         }
-        root.on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.moved(ev.position, cx)))
+        root.on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _, cx| this.moved(ev.position, ev.modifiers.shift, cx)))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if !*hovered && this.pointer.take().is_some() {
                     cx.notify();
@@ -166,13 +209,13 @@ impl Render for OverlayView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, ev: &MouseDownEvent, _, cx| {
-                    this.pressed(ev.position, cx);
+                    this.pressed(ev.position, ev.modifiers.shift, cx);
                 }),
             )
             .on_mouse_down(MouseButton::Right, cx.listener(|this, _: &MouseDownEvent, _, cx| this.cancelled(cx)))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, ev: &MouseUpEvent, _, cx| this.released(ev.position, cx)))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, ev: &MouseUpEvent, _, cx| this.released(ev.position, ev.modifiers.shift, cx)))
             // (a drag is delivered to the window it began in, also when the button comes up beyond its edge)
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, ev: &MouseUpEvent, _, cx| this.released(ev.position, cx)))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, ev: &MouseUpEvent, _, cx| this.released(ev.position, ev.modifiers.shift, cx)))
     }
 }
 

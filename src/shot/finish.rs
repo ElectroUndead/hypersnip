@@ -9,6 +9,7 @@ use std::sync::Arc;
 use gpui_kit::RenderImage;
 
 use super::plan::Outcome;
+use crate::annot::model::Item;
 use crate::rect::Rect;
 use crate::settings::{Format, Settings};
 use crate::snip::clip::{ClipApi, SystemClipboard, write};
@@ -35,7 +36,7 @@ impl Source {
         Some(Source { rect, width, height, image: Arc::new(RenderImage::new(vec![image::Frame::new(buf)])) })
     }
 
-    fn part(&self) -> Part<'_> {
+    pub(super) fn part(&self) -> Part<'_> {
         // (a picture without bytes makes a part of the wrong size, which the cut refuses)
         Part { rect: self.rect, width: self.width, height: self.height, bgra: self.image.as_bytes(0).unwrap_or(&[]) }
     }
@@ -75,11 +76,21 @@ impl Made {
     }
 }
 
-/// The steps. `save_dir`: `Some` writes the file there too (the setting that saves every snip).
+/// The steps without annotations (what the tests of the cut, the formats and the file run).
+#[cfg(test)]
 pub fn process(parts: &[Part<'_>], region: Rect, save_dir: Option<&Path>, clip: &mut dyn ClipApi, now: &LocalTime, out: &Output) -> Made {
-    let Some(frame) = crop_parts(parts, region) else {
+    process_items(parts, region, &[], save_dir, clip, now, out)
+}
+
+/// The steps. `items`: the annotations, drawn onto the cut at the capture's own pixels before anything is made of it. `save_dir`:
+/// `Some` writes the file there too (the setting that saves every snip).
+pub fn process_items(parts: &[Part<'_>], region: Rect, items: &[Item], save_dir: Option<&Path>, clip: &mut dyn ClipApi, now: &LocalTime, out: &Output) -> Made {
+    let Some(mut frame) = crop_parts(parts, region) else {
         return Made { outcome: Outcome { size: None, copied: Err("the region could not be cut".into()), saved: None, has_png: false }, file: None };
     };
+    if !crate::annot::raster::render(&mut frame, (region.left, region.top), items) {
+        log::warn!("snip: the annotations could not be drawn; the picture goes without them");
+    }
     let size = (frame.width, frame.height);
     let formats = Formats::of(&frame);
     // (the file is made while the frame is still here: PNG is the clipboard's bytes already, the others are made from the pixels)
@@ -135,17 +146,22 @@ impl ClipApi for NullClipboard {
 }
 
 /// The real thing, for a thread of its own: the clipboard, the folder and the clock are the system's.
-pub fn run(sources: &[Source], region: Rect, settings: &Settings, out: &Output) -> Made {
+pub fn run(sources: &[Source], region: Rect, items: &[Item], settings: &Settings, out: &Output) -> Made {
     let parts: Vec<Part<'_>> = sources.iter().map(Source::part).collect();
     let dir = if settings.autosave { settings.save_folder() } else { None };
     let now = crate::snip::save::local_time();
     #[cfg(debug_assertions)]
     if crate::testhook::no_clipboard() {
-        return process(&parts, region, dir.as_deref(), &mut NullClipboard, &now, out);
+        let made = process_items(&parts, region, items, dir.as_deref(), &mut NullClipboard, &now, out);
+        // (a test run reads the result from a file it names: the clipboard is not touched)
+        if let (Some(path), Some(f)) = (std::env::var_os("HYPERSNIP_TEST_OUT"), &made.file) {
+            let _ = std::fs::write(path, f.bytes.as_slice());
+        }
+        return made;
     }
     match SystemClipboard::new() {
-        Ok(mut clip) => process(&parts, region, dir.as_deref(), &mut clip, &now, out),
-        Err(e) => process(&parts, region, dir.as_deref(), &mut NoClipboard(e), &now, out),
+        Ok(mut clip) => process_items(&parts, region, items, dir.as_deref(), &mut clip, &now, out),
+        Err(e) => process_items(&parts, region, items, dir.as_deref(), &mut NoClipboard(e), &now, out),
     }
 }
 
@@ -235,6 +251,32 @@ mod tests {
         // frame pixel (2, 1) = [x, y, tag] in B G R order = r 9, g 1, b 2
         assert_eq!(img.get_pixel(0, 0).0, [9, 1, 2]);
         assert_eq!(img.get_pixel(2, 1).0, [9, 2, 4]);
+    }
+
+    #[test]
+    fn annotations_are_drawn_onto_the_cut_in_the_pixels_of_the_file_whatever_the_origin() {
+        use crate::annot::model::{Color, Doc, FRect, Kind, Tool};
+        // a monitor left of the primary one: its pixels are at negative coordinates
+        let f = Frame::filled(100, 80, [10, 20, 30, 255]);
+        let part = Part { rect: Rect::new(-100, 0, 0, 80), width: 100, height: 80, bgra: &f.bgra };
+        let region = Rect::new(-90, 10, -30, 60);
+        let mut d = Doc::new(region, Rect::new(-100, 0, 0, 80), 1.0, Color(255, 0, 0));
+        d.tool = Tool::Rect;
+        let mut it = d.new_item(Kind::Rect(FRect { l: -80.0, t: 20.0, r: -40.0, b: 50.0 }));
+        it.width = 4.0;
+        let mut clip = Fake::default();
+        let made = process_items(&[part], region, &[it], None, &mut clip, &NOW, &out());
+        assert_eq!(made.outcome.size, Some((60, 50)), "the file is the size of the region: annotations do not grow it");
+        let png = made.file.unwrap().bytes;
+        let img = image::load_from_memory_with_format(&png, image::ImageFormat::Png).unwrap().to_rgb8();
+        // the rectangle's top edge is at y = 20 - 10 = 10, its left edge at x = -80 + 90 = 10
+        assert_eq!(img.get_pixel(30, 10).0, [255, 0, 0]);
+        assert_eq!(img.get_pixel(10, 25).0, [255, 0, 0]);
+        assert_eq!(img.get_pixel(30, 25).0, [30, 20, 10], "inside the outline the picture is as captured (R G B of B G R 10 20 30)");
+        assert_eq!(img.get_pixel(5, 5).0, [30, 20, 10]);
+        // the clipboard got the same picture: its PNG is the file's bytes
+        let stored_png = clip.stored.iter().find(|(f, _)| matches!(f, Format::Png)).map(|(_, b)| b.clone());
+        assert_eq!(stored_png.as_deref(), Some(&png[..]));
     }
 
     #[test]

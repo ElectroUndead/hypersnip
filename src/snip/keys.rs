@@ -12,20 +12,40 @@
 //! overlay appears (the key that started something else, still held) is not the snip's: it passes, with its repeats, until it has been
 //! seen up once.
 //!
+//! ANNOTATING (step 1b). Once a region is chosen the user draws on it and types text, and the overlay still has no keyboard: so the same
+//! hook takes more while an annotation session is on ([`KeyGrab::begin_annotate`]): the keys that mean something there (letters, digits,
+//! punctuation, Enter, Backspace, Delete, Tab, the arrows, Escape, and Ctrl+Z / Y / C / S) are swallowed and queued as events
+//! ([`take_events`]); while a text is being typed ([`KeyGrab::set_typing`]) each also carries the characters it makes in the layout of
+//! the program that has the foreground (`ToUnicodeEx` with the flag that leaves the layout's dead-key state alone). The rules that keep
+//! it safe:
+//! * Off unless a session asked for it, and gone with the [`KeyGrab`]: a key is never swallowed after the session ends.
+//! * Fail-open: the hook swallows only while the interface thread keeps beating ([`beat`]); a thread that hangs for two seconds leaves
+//!   the keyboard to the system again at once, without anyone doing anything.
+//! * Modifier keys, Alt and Windows-key chords (Alt+Tab, Win+D), Ctrl chords other than the four, function keys and media keys always
+//!   pass. AltGr counts as typing (it makes `@` and `\` on many layouts), not as Ctrl.
+//! * A key that was already down when the session began is not ours (it passes, with its repeats) until seen up once, the same rule as
+//!   the three keys above; and only a key whose press was taken has its release taken.
+//! * The characters are made on the hook's own thread, from the keys' state at that moment, and nothing is recorded: the queue holds
+//!   the keys of the session (at most 128 unread) and is emptied by the session's own timer.
+//!
 //! The decision is a small pure state machine ([`KeyState`]), tested here; the hook only feeds it. Taken from rustyfiles' built-in
 //! snip (`rf-win/src/snip/escape.rs`, which grabbed Escape alone), the same code made to carry three keys.
 
+use std::collections::VecDeque;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::thread::JoinHandle;
 
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::System::Threading::{GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_RWIN};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, GetKeyboardLayout, ToUnicodeEx, VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_LCONTROL, VK_LWIN, VK_MENU, VK_RMENU, VK_RWIN, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
-    UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
+    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
+
+use crate::annot::input::KeyInput;
 
 /// The keys the overlay takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,7 +192,203 @@ unsafe fn taken(code: i32, wp: WPARAM, lp: LPARAM, plain_mods: impl FnOnce() -> 
     }
 }
 
+
+// ---------------------------------------------------------------------------------------------------- annotating
+
+/// 0: not annotating; 1: annotating (keys are taken); 2: a text is being typed (and their characters are made).
+static MODE: AtomicU8 = AtomicU8::new(0);
+/// When the interface thread last said it is alive (`GetTickCount64`, ms).
+static BEAT: AtomicU64 = AtomicU64::new(0);
+/// How long the interface thread may be silent before the hook lets every key through again.
+const BEAT_MAX_MS: u64 = 2_000;
+const EVENTS_MAX: usize = 128;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mods {
+    pub ctrl: bool,
+    pub shift: bool,
+    /// Alt without AltGr.
+    pub alt: bool,
+    pub win: bool,
+    /// AltGr: Right Alt with the Left Ctrl Windows adds to it. It types; it is not a Ctrl chord.
+    pub altgr: bool,
+}
+
+/// The session's keys, as the hook sees them.
+#[derive(Debug, Default)]
+pub struct AnnotKeys {
+    /// Keys whose press was taken (one bit per virtual-key code): their release is taken too.
+    taken: [u64; 4],
+    /// Keys that were down when the session began: not ours until seen up.
+    pre: [u64; 4],
+    events: VecDeque<KeyInput>,
+}
+
+fn bit(set: &[u64; 4], vk: u32) -> bool {
+    set[(vk as usize >> 6) & 3] & (1 << (vk & 63)) != 0
+}
+fn set_bit(set: &mut [u64; 4], vk: u32, on: bool) {
+    let w = &mut set[(vk as usize >> 6) & 3];
+    if on {
+        *w |= 1 << (vk & 63);
+    } else {
+        *w &= !(1 << (vk & 63));
+    }
+}
+
+/// Whether the key is one a session takes at all (before the modifiers are looked at).
+fn annot_candidate(vk: u32) -> bool {
+    matches!(vk, 0x08 | 0x09 | 0x0D | 0x1B | 0x20..=0x28 | 0x2E | 0x30..=0x39 | 0x41..=0x5A | 0x60..=0x6F | 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2)
+}
+
+/// Whether the key, with these modifiers, is taken.
+fn annot_wants(vk: u32, m: Mods) -> bool {
+    if !annot_candidate(vk) || m.win || m.alt {
+        return false;
+    }
+    if m.ctrl {
+        // Ctrl+Z, Y, C, S: undo, redo, copy, save. Every other chord (Ctrl+V, Ctrl+W, Ctrl+Tab...) is the program underneath's
+        return matches!(vk, 0x5A | 0x59 | 0x43 | 0x53);
+    }
+    true
+}
+
+impl AnnotKeys {
+    /// `down_now`: whether a key is down at this moment.
+    pub fn new(down_now: impl Fn(u32) -> bool) -> AnnotKeys {
+        let mut k = AnnotKeys::default();
+        for vk in 0..256u32 {
+            if annot_candidate(vk) && down_now(vk) {
+                set_bit(&mut k.pre, vk, true);
+            }
+        }
+        k
+    }
+
+    /// One key event. Returns whether it is taken. `text` makes the characters of a press and is asked only while typing.
+    pub fn on_key(&mut self, typing: bool, vk: u32, down: bool, m: Mods, text: impl FnOnce() -> String) -> bool {
+        if !annot_candidate(vk) {
+            return false;
+        }
+        if !down {
+            set_bit(&mut self.pre, vk, false);
+            // (only a key whose press was taken has its release taken: the program that has the key down must see it up)
+            let ours = bit(&self.taken, vk);
+            set_bit(&mut self.taken, vk, false);
+            return ours;
+        }
+        if bit(&self.pre, vk) || !annot_wants(vk, m) {
+            return false;
+        }
+        set_bit(&mut self.taken, vk, true);
+        let text = if typing && !m.ctrl { text() } else { String::new() };
+        if self.events.len() >= EVENTS_MAX {
+            self.events.pop_front();
+        }
+        self.events.push_back(KeyInput { vk, ctrl: m.ctrl, shift: m.shift, text });
+        true
+    }
+}
+
+static ANNOT: Mutex<Option<AnnotKeys>> = Mutex::new(None);
+
+/// The mode now, 0 when the interface thread has stopped beating (the hook then takes nothing).
+fn live_mode() -> u8 {
+    let mode = MODE.load(Ordering::Acquire);
+    if mode == 0 {
+        return 0;
+    }
+    let age = unsafe { GetTickCount64() }.saturating_sub(BEAT.load(Ordering::Acquire));
+    if age > BEAT_MAX_MS { 0 } else { mode }
+}
+
+/// The interface thread says it is alive. The session's timer calls this every few milliseconds.
+pub fn beat() {
+    BEAT.store(unsafe { GetTickCount64() }, Ordering::Release);
+}
+
+/// The keys the session took since the last call, oldest first.
+pub fn take_events() -> Vec<KeyInput> {
+    ANNOT.lock().unwrap_or_else(|p| p.into_inner()).as_mut().map(|k| k.events.drain(..).collect()).unwrap_or_default()
+}
+
+fn key_down_now(vk: u32) -> bool {
+    mod_down(vk as u16)
+}
+
+fn mods_now(flags: u32) -> Mods {
+    let (rmenu, lctrl) = (mod_down(VK_RMENU.0), mod_down(VK_LCONTROL.0));
+    let altgr = rmenu && lctrl;
+    Mods {
+        ctrl: mod_down(VK_CONTROL.0) && !altgr,
+        shift: mod_down(VK_SHIFT.0),
+        alt: flags & LLKHF_ALTDOWN.0 != 0 && !altgr,
+        win: mod_down(VK_LWIN.0) || mod_down(VK_RWIN.0),
+        altgr,
+    }
+}
+
+/// The characters a key press makes in the layout of the program in front, without disturbing the layout's dead-key state.
+fn typed_text(vk: u32, scan: u32, m: Mods) -> String {
+    let mut state = [0u8; 256];
+    if m.shift {
+        state[usize::from(VK_SHIFT.0)] = 0x80;
+    }
+    if m.altgr {
+        state[usize::from(VK_CONTROL.0)] = 0x80;
+        state[usize::from(VK_MENU.0)] = 0x80;
+    }
+    if unsafe { GetKeyState(i32::from(VK_CAPITAL.0)) } & 1 != 0 {
+        state[usize::from(VK_CAPITAL.0)] = 1;
+    }
+    let layout = unsafe {
+        let fg = GetForegroundWindow();
+        let thread = if fg.0.is_null() { 0 } else { GetWindowThreadProcessId(fg, None) };
+        GetKeyboardLayout(thread)
+    };
+    let mut buf = [0u16; 8];
+    // flag 0x4: do not change the keyboard state (a dead key typed here must not turn into an accent in the program underneath)
+    let n = unsafe { ToUnicodeEx(vk, scan, &state, &mut buf, 0x4, Some(layout)) };
+    if n <= 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buf[..n as usize]).chars().filter(|c| !c.is_control()).collect()
+}
+
+/// The hook's decision while a session annotates. `true`: the event is taken.
+///
+/// # Safety
+/// `lp` points at a `KBDLLHOOKSTRUCT`.
+unsafe fn annot_taken(mode: u8, wp: WPARAM, lp: LPARAM) -> bool {
+    // SAFETY: by the contract above
+    let kb = unsafe { &*(lp.0 as *const KBDLLHOOKSTRUCT) };
+    if !annot_candidate(kb.vkCode) {
+        return false;
+    }
+    let down = match wp.0 as u32 {
+        WM_KEYDOWN | WM_SYSKEYDOWN => true,
+        WM_KEYUP | WM_SYSKEYUP => false,
+        _ => return false,
+    };
+    let m = mods_now(kb.flags.0);
+    let mut g = ANNOT.lock().unwrap_or_else(|p| p.into_inner());
+    match g.as_mut() {
+        Some(k) => k.on_key(mode == 2, kb.vkCode, down, m, || typed_text(kb.vkCode, kb.scanCode, m)),
+        None => false,
+    }
+}
+
 unsafe extern "system" fn hook_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code >= 0 && lp.0 != 0 {
+        let mode = live_mode();
+        if mode != 0 {
+            // SAFETY: `lp` is what the system gave a low-level keyboard hook
+            if unsafe { annot_taken(mode, wp, lp) } {
+                return LRESULT(1);
+            }
+            return unsafe { CallNextHookEx(None, code, wp, lp) };
+        }
+    }
     // SAFETY: `lp` is what the system gave a low-level keyboard hook
     if unsafe { taken(code, wp, lp, || !(mod_down(VK_CONTROL.0) || mod_down(VK_LWIN.0) || mod_down(VK_RWIN.0))) } {
         return LRESULT(1);
@@ -242,9 +458,32 @@ impl KeyGrab {
     }
 }
 
+impl KeyGrab {
+    /// The session begins to annotate: the keys listed at the top of this file are taken from now on, until [`end_annotate`] or the
+    /// grab's end.
+    pub fn begin_annotate(&self) {
+        *ANNOT.lock().unwrap_or_else(|p| p.into_inner()) = Some(AnnotKeys::new(key_down_now));
+        PRESSED.store(0, Ordering::Release);
+        beat();
+        MODE.store(1, Ordering::Release);
+    }
+
+    /// A text starts or stops being typed (then each key also carries its characters).
+    pub fn set_typing(&self, typing: bool) {
+        let _ = MODE.compare_exchange(if typing { 1 } else { 2 }, if typing { 2 } else { 1 }, Ordering::AcqRel, Ordering::Acquire);
+    }
+}
+
+/// Every key goes through to the system again (Drop does it too).
+fn end_annotate() {
+    MODE.store(0, Ordering::Release);
+    *ANNOT.lock().unwrap_or_else(|p| p.into_inner()) = None;
+}
+
 impl Drop for KeyGrab {
     fn drop(&mut self) {
         // the keys stop being taken first, then the thread ends
+        end_annotate();
         *STATE.lock().unwrap_or_else(|p| p.into_inner()) = None;
         unsafe {
             let _ = PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0));
@@ -363,5 +602,96 @@ mod tests {
         // a Ctrl or Windows key down: the system's key
         assert!(!unsafe { taken(0, down, lp(&esc), || false) });
         *STATE.lock().unwrap() = None;
+    }
+
+    fn plain() -> Mods {
+        Mods::default()
+    }
+    fn ctrl() -> Mods {
+        Mods { ctrl: true, ..Default::default() }
+    }
+
+    #[test]
+    fn a_session_takes_letters_digits_and_the_editing_keys_and_queues_them() {
+        let mut k = AnnotKeys::new(|_| false);
+        // 'R' (a tool), '7', Enter, Backspace, Escape, Delete, an arrow, a space
+        for vk in [0x52, 0x37, 0x0D, 0x08, 0x1B, 0x2E, 0x25, 0x20] {
+            assert!(k.on_key(false, vk, true, plain(), String::new), "{vk:#x}");
+        }
+        assert_eq!(k.events.len(), 8);
+        assert_eq!(k.events[0], KeyInput { vk: 0x52, ctrl: false, shift: false, text: String::new() });
+        // their releases are taken too
+        assert!(k.on_key(false, 0x52, false, plain(), String::new));
+        assert!(!k.on_key(false, 0x52, false, plain(), String::new), "a second release is nobody's");
+    }
+
+    #[test]
+    fn what_a_session_does_not_take_passes() {
+        let mut k = AnnotKeys::new(|_| false);
+        // modifiers, function keys, media keys, the Windows key
+        for vk in [0x10, 0x11, 0x12, 0x70, 0x7B, 0xAF, 0x5B] {
+            assert!(!k.on_key(false, vk, true, plain(), String::new), "{vk:#x}");
+        }
+        // Alt chords (Alt+Tab, Alt+F4) and Windows chords (Win+D)
+        assert!(!k.on_key(false, 0x09, true, Mods { alt: true, ..Default::default() }, String::new));
+        assert!(!k.on_key(false, 0x44, true, Mods { win: true, ..Default::default() }, String::new));
+        // Ctrl chords other than Z, Y, C, S
+        for vk in [0x56, 0x57, 0x41, 0x58, 0x09] {
+            assert!(!k.on_key(false, vk, true, ctrl(), String::new), "Ctrl+{vk:#x}");
+        }
+        for vk in [0x5A, 0x59, 0x43, 0x53] {
+            assert!(k.on_key(false, vk, true, ctrl(), String::new), "Ctrl+{vk:#x}");
+        }
+        assert!(k.events.len() == 4 && k.events.iter().all(|e| e.ctrl));
+        // and an unseen release of a passed key passes
+        assert!(!k.on_key(false, 0x56, false, plain(), String::new));
+    }
+
+    #[test]
+    fn a_key_held_down_when_the_session_began_is_not_ours_until_seen_up() {
+        let mut k = AnnotKeys::new(|vk| vk == 0x53);
+        assert!(!k.on_key(false, 0x53, true, plain(), String::new), "the repeat of the older press goes through");
+        assert!(!k.on_key(false, 0x53, false, plain(), String::new), "and so does its release");
+        assert!(k.on_key(false, 0x53, true, plain(), String::new), "the next press is ours");
+        assert_eq!(k.events.len(), 1);
+    }
+
+    #[test]
+    fn text_is_made_only_while_typing_and_never_for_a_ctrl_chord() {
+        let mut k = AnnotKeys::new(|_| false);
+        assert!(k.on_key(false, 0x41, true, plain(), || panic!("not typing: no characters are made")));
+        assert!(k.on_key(true, 0x41, true, plain(), || "a".to_string()));
+        assert!(k.on_key(true, 0x5A, true, ctrl(), || panic!("a chord types nothing")));
+        let texts: Vec<_> = k.events.iter().map(|e| e.text.as_str()).collect();
+        assert_eq!(texts, vec!["", "a", ""]);
+        // AltGr is typing, not a chord
+        assert!(k.on_key(true, 0x51, true, Mods { altgr: true, ..Default::default() }, || "@".to_string()));
+        assert_eq!(k.events.back().unwrap().text, "@");
+    }
+
+    #[test]
+    fn the_queue_is_bounded() {
+        let mut k = AnnotKeys::new(|_| false);
+        for _ in 0..EVENTS_MAX + 40 {
+            k.on_key(false, 0x41, true, plain(), String::new);
+        }
+        assert_eq!(k.events.len(), EVENTS_MAX);
+    }
+
+    #[test]
+    fn a_session_that_is_not_beating_takes_nothing_and_one_that_ended_takes_nothing() {
+        // (the hook's shared state is global: one test at a time)
+        static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+        let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+        MODE.store(1, Ordering::SeqCst);
+        BEAT.store(unsafe { GetTickCount64() }, Ordering::SeqCst);
+        assert_eq!(live_mode(), 1);
+        BEAT.store(unsafe { GetTickCount64() }.saturating_sub(BEAT_MAX_MS + 500), Ordering::SeqCst);
+        assert_eq!(live_mode(), 0, "a silent interface thread: every key goes through again");
+        beat();
+        assert_eq!(live_mode(), 1);
+        end_annotate();
+        assert_eq!(live_mode(), 0);
+        assert!(take_events().is_empty());
     }
 }

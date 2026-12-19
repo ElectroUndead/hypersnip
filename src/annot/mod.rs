@@ -1,0 +1,34 @@
+//! Annotating a snip in place: the model of the drawings (pure), what the pointer and the keys do to it (pure), and the export that
+//! draws them onto the captured pixels. The overlay's drawing of the same items and the tool bar are `shot/annotate.rs` and
+//! `shot/annot_bar.rs`.
+//!
+//! | file | what | tested how |
+//! |---|---|---|
+//! | `model.rs` | items with ids and z-order, the snip's rectangle, selection, hit-testing, grips, undo and redo, the typing of text | pure |
+//! | `gesture.rs` | press / move / release by tool: draw, pick, move, resize, crop, number, type, pick a colour | pure, through the model |
+//! | `input.rs` | a key (virtual-key code, Ctrl, Shift, typed characters) to a command | pure |
+//! | `censor.rs` | pixelate, blur, solid over a rectangle of BGRA bytes | pure |
+//! | `raster.rs` | the export: censors on the captured pixels, then tiny-skia for the shapes and a GDI mask for the text | pixels checked |
+//! | `gdi_text.rs` | the text's coverage mask and width from Windows' GDI | the mask's ink |
+//!
+//! HOW THE KEYS REACH IT. The overlay never takes the foreground (`shot/mod.rs`), so there is no focused window to send a key to. While
+//! a snip is being annotated the low-level keyboard hook that already took Escape, Tab and F (`snip::keys`) takes more: the keys that
+//! mean something here (tool letters, Enter, Delete, Backspace, Escape, Ctrl+Z / Y / C / S) and, while a text is being typed, every
+//! plain key, each reported with the characters it makes in the keyboard layout of the program the user was in (`ToUnicodeEx`, without
+//! changing the layout's dead-key state). The decision and the reasons are in `snip/keys.rs`.
+//!
+//! The other way (letting the overlay take the activation once the user starts annotating, and give it back on close) was not taken:
+//! an activated overlay changes the foreground window, which the program the user was in may answer by closing a menu, a pop-up, a
+//! search box or the full-screen video the snip was taken of, and giving the activation back reliably is the very thing the "never
+//! take the foreground" rule exists to avoid. The cost of the hook way is that dead keys and input methods (a Chinese or Japanese
+//! input method, an accent typed in two strokes) do not compose in the text tool; that is written down in the README.
+
+// (byte buffers walked a pixel at a time: `chunks_exact(4)` reads as what it is; the same walk in `snip/encode.rs` uses `as_chunks`)
+#![allow(clippy::chunks_exact_to_as_chunks)]
+
+pub mod censor;
+pub mod gdi_text;
+pub mod gesture;
+pub mod input;
+pub mod model;
+pub mod raster;

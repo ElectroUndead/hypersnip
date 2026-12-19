@@ -1,6 +1,7 @@
 //! Every string the interface shows, in one place. Each goes through `t!` (see `i18n.rs`); the keys are English and are listed in
 //! `i18n_en.rs` and `locales/_source.json` (a test checks the three agree).
 
+use crate::annot::model::{CensorMode, Tool};
 use crate::i18n::{fill, t};
 
 pub fn app_name() -> &'static str {
@@ -125,4 +126,65 @@ pub fn autostart() -> &'static str {
 }
 pub fn autostart_hint() -> &'static str {
     t!("Keeps HyperSnip in the tray for its hotkey. Off by default")
+}
+
+// The annotation bar
+pub fn tool_name(tool: Tool) -> &'static str {
+    match tool {
+        Tool::Select => t!("Select"),
+        Tool::Arrow => t!("Arrow"),
+        Tool::Line => t!("Line"),
+        Tool::Rect => t!("Rectangle"),
+        Tool::Ellipse => t!("Ellipse"),
+        Tool::Text => t!("Text"),
+        Tool::Pencil => t!("Pencil"),
+        Tool::Marker => t!("Marker"),
+        Tool::Number => t!("Numbered marker"),
+        Tool::Censor => t!("Censor"),
+        Tool::Spotlight => t!("Spotlight"),
+        Tool::Crop => t!("Crop"),
+        Tool::Picker => t!("Pick a colour"),
+    }
+}
+/// "Arrow (A)": the tool's name and the key that picks it.
+pub fn tool_tip(tool: Tool) -> String {
+    format!("{} ({})", tool_name(tool), tool.letter())
+}
+pub fn censor_name(mode: CensorMode) -> &'static str {
+    match mode {
+        CensorMode::Pixelate => t!("Pixelate"),
+        CensorMode::Blur => t!("Blur"),
+        CensorMode::Solid => t!("Solid block"),
+    }
+}
+pub fn size_name(ix: usize) -> &'static str {
+    match ix {
+        0 => t!("Thin"),
+        1 => t!("Medium"),
+        _ => t!("Thick"),
+    }
+}
+pub fn accent_colour() -> &'static str {
+    t!("Accent colour")
+}
+pub fn picked_colour() -> &'static str {
+    t!("Picked colour")
+}
+pub fn undo() -> &'static str {
+    t!("Undo (Ctrl+Z)")
+}
+pub fn redo() -> &'static str {
+    t!("Redo (Ctrl+Shift+Z)")
+}
+pub fn copy() -> &'static str {
+    t!("Copy (Ctrl+C)")
+}
+pub fn save_tip() -> &'static str {
+    t!("Copy and save (Ctrl+S)")
+}
+pub fn pin() -> &'static str {
+    t!("Pin to the screen")
+}
+pub fn close_tip() -> &'static str {
+    t!("Close (Esc)")
 }

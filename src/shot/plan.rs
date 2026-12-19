@@ -15,6 +15,11 @@ pub const TOOLBAR_H: f32 = 52.0;
 /// The gap between the top of the monitor and the toolbar, logical px.
 pub const TOOLBAR_TOP: f32 = 20.0;
 
+/// The annotation bar's size, logical px (two rows), and its gap to the snip.
+pub const ANNOT_BAR_W: f32 = 672.0;
+pub const ANNOT_BAR_H: f32 = 88.0;
+pub const ANNOT_BAR_GAP: f32 = 12.0;
+
 /// The notice's size, logical px (wide enough for Metni kopyala and Save beside the words).
 pub const NOTICE_W: f32 = 440.0;
 pub const NOTICE_H: f32 = 60.0;
@@ -48,6 +53,26 @@ pub fn notice_rect(m: &Monitor, work: &Rect) -> Rect {
     let h = (NOTICE_H * s).round() as i32;
     let y = (area.bottom - (NOTICE_BOTTOM * s).round() as i32 - h).max(area.top);
     centred(&area, y, NOTICE_W, NOTICE_H, s)
+}
+
+/// The annotation bar: centred under the snip's rectangle, above it when there is no room below, inside its bottom when there is none
+/// above either (a snip of the whole screen). Always on the monitor `m` (the one under the middle of the snip).
+pub fn annot_bar_rect(sel: &Rect, m: &Monitor) -> Rect {
+    let s = scale_of(m);
+    let (w, h, gap) = ((ANNOT_BAR_W * s).round() as i32, (ANNOT_BAR_H * s).round() as i32, (ANNOT_BAR_GAP * s).round() as i32);
+    let w = w.min(m.rect.width());
+    let mid = (sel.left + sel.right) / 2;
+    let left = (mid - w / 2).clamp(m.rect.left, (m.rect.right - w).max(m.rect.left));
+    let below = sel.bottom + gap;
+    let above = sel.top - gap - h;
+    let top = if below + h <= m.rect.bottom {
+        below
+    } else if above >= m.rect.top {
+        above
+    } else {
+        (sel.bottom - gap - h).clamp(m.rect.top, (m.rect.bottom - h).max(m.rect.top))
+    };
+    Rect::new(left, top, left + w, top + h)
 }
 
 /// The monitor the toolbar goes to: the one under the pointer when the snip began, else the first (the primary).
@@ -165,6 +190,8 @@ pub fn notice_expired(elapsed_ms: u64, hovered: bool, saving: bool) -> bool {
 /// An overlay that is still up after this long is taken away: nothing else ends one that nobody is looking at (the user walked off,
 /// the screen was locked behind it).
 pub const SESSION_MAX_MS: u64 = 120_000;
+/// The same while a snip is being annotated: a text takes minutes to write. (Another program coming to the front still ends it.)
+pub const ANNOT_SESSION_MAX_MS: u64 = 600_000;
 /// How long the picture may take. The copy of a screen is tens of milliseconds; a call that has not returned after this is stuck.
 pub const CAPTURE_MAX_MS: u64 = 10_000;
 /// For this long after the overlay appears the foreground window is not yet judged: it is still settling (a key's release, a panel
@@ -187,6 +214,8 @@ pub enum EndReason {
 pub struct SessionWatch {
     /// The window that was in front when the overlay appeared.
     foreground: isize,
+    /// How long the overlay may stand: [`SESSION_MAX_MS`], or [`ANNOT_SESSION_MAX_MS`] once the user is annotating.
+    max_ms: u64,
     /// True while the tracked foreground window belongs to rustyfiles itself (e.g. a closing panel or menu).
     baseline_ours: bool,
     /// The screen's shape then (`crate::snip::place::screen_signature`).
@@ -200,7 +229,12 @@ impl SessionWatch {
     }
 
     pub fn new_with_ours(foreground: isize, ours: bool, screen: [i32; 5]) -> SessionWatch {
-        SessionWatch { foreground, baseline_ours: ours, screen }
+        SessionWatch { foreground, max_ms: SESSION_MAX_MS, baseline_ours: ours, screen }
+    }
+
+    /// The user is annotating (drawing, typing): the overlay may stand longer.
+    pub fn annotating(&mut self) {
+        self.max_ms = ANNOT_SESSION_MAX_MS;
     }
 
     /// `foreground_now`: 0 when there is none at this moment (it happens while the foreground changes hands, and is not a change);
@@ -215,7 +249,7 @@ impl SessionWatch {
         if screen_now != self.screen {
             return Some(EndReason::DisplaysChanged);
         }
-        if elapsed_ms >= SESSION_MAX_MS {
+        if elapsed_ms >= self.max_ms {
             return Some(EndReason::TimedOut);
         }
         if foreground_now == 0 || ours {
@@ -468,5 +502,31 @@ mod tests {
         // never down: never reported
         let mut idle = EscWatch::default();
         assert!(!idle.feed(false) && !idle.feed(false));
+    }
+
+    #[test]
+    fn the_annotation_bar_goes_under_the_snip_then_above_then_inside() {
+        let m = Monitor { rect: Rect::new(0, 0, 1920, 1080), scale: 1.0 };
+        let w = ANNOT_BAR_W as i32;
+        let h = ANNOT_BAR_H as i32;
+        // room below: under it, centred on it
+        let r = annot_bar_rect(&Rect::new(800, 200, 1000, 400), &m);
+        assert_eq!((r.left, r.top), (900 - w / 2, 412));
+        assert_eq!((r.width(), r.height()), (w, h));
+        // a snip at the left edge: the bar is kept on the monitor
+        assert_eq!(annot_bar_rect(&Rect::new(0, 200, 100, 300), &m).left, 0);
+        assert_eq!(annot_bar_rect(&Rect::new(1820, 200, 1920, 300), &m).right, 1920);
+        // no room below: above
+        let r = annot_bar_rect(&Rect::new(800, 600, 1000, 1070), &m);
+        assert_eq!(r.top, 600 - 12 - h);
+        // the whole screen: inside, at the bottom
+        let r = annot_bar_rect(&Rect::new(0, 0, 1920, 1080), &m);
+        assert_eq!(r.bottom, 1080 - 12);
+        // on a 150 % monitor with a negative origin the sizes are device pixels
+        let m2 = Monitor { rect: Rect::new(-2880, 0, 0, 1620), scale: 1.5 };
+        let r = annot_bar_rect(&Rect::new(-2000, 100, -1800, 300), &m2);
+        assert_eq!(r.width(), (ANNOT_BAR_W * 1.5) as i32);
+        assert_eq!(r.top, 300 + 18);
+        assert!(r.left >= -2880 && r.right <= 0);
     }
 }

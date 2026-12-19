@@ -72,6 +72,168 @@
   "en": "Close"
  },
  {
+  "id": "3e892b4d",
+  "key": "Select",
+  "tr": "Select",
+  "en": "Select"
+ },
+ {
+  "id": "10c2e326",
+  "key": "Arrow",
+  "tr": "Arrow",
+  "en": "Arrow"
+ },
+ {
+  "id": "9808f547",
+  "key": "Line",
+  "tr": "Line",
+  "en": "Line"
+ },
+ {
+  "id": "16fd5a2e",
+  "key": "Rectangle",
+  "tr": "Rectangle",
+  "en": "Rectangle"
+ },
+ {
+  "id": "b61e45f1",
+  "key": "Ellipse",
+  "tr": "Ellipse",
+  "en": "Ellipse"
+ },
+ {
+  "id": "3e142d5e",
+  "key": "Text",
+  "tr": "Text",
+  "en": "Text"
+ },
+ {
+  "id": "4eeb6b24",
+  "key": "Pencil",
+  "tr": "Pencil",
+  "en": "Pencil"
+ },
+ {
+  "id": "a5536eb7",
+  "key": "Marker",
+  "tr": "Marker",
+  "en": "Marker"
+ },
+ {
+  "id": "41aeb671",
+  "key": "Numbered marker",
+  "tr": "Numbered marker",
+  "en": "Numbered marker"
+ },
+ {
+  "id": "003d114b",
+  "key": "Censor",
+  "tr": "Censor",
+  "en": "Censor"
+ },
+ {
+  "id": "6e3b9647",
+  "key": "Spotlight",
+  "tr": "Spotlight",
+  "en": "Spotlight"
+ },
+ {
+  "id": "1909c537",
+  "key": "Crop",
+  "tr": "Crop",
+  "en": "Crop"
+ },
+ {
+  "id": "13f6f229",
+  "key": "Pick a colour",
+  "tr": "Pick a colour",
+  "en": "Pick a colour"
+ },
+ {
+  "id": "30e24f85",
+  "key": "Pixelate",
+  "tr": "Pixelate",
+  "en": "Pixelate"
+ },
+ {
+  "id": "d2dcfbb8",
+  "key": "Blur",
+  "tr": "Blur",
+  "en": "Blur"
+ },
+ {
+  "id": "7c377c95",
+  "key": "Solid block",
+  "tr": "Solid block",
+  "en": "Solid block"
+ },
+ {
+  "id": "45599092",
+  "key": "Thin",
+  "tr": "Thin",
+  "en": "Thin"
+ },
+ {
+  "id": "09be5f96",
+  "key": "Medium",
+  "tr": "Medium",
+  "en": "Medium"
+ },
+ {
+  "id": "250a70ee",
+  "key": "Thick",
+  "tr": "Thick",
+  "en": "Thick"
+ },
+ {
+  "id": "ac7ce48d",
+  "key": "Accent colour",
+  "tr": "Accent colour",
+  "en": "Accent colour"
+ },
+ {
+  "id": "1a0bd36b",
+  "key": "Picked colour",
+  "tr": "Picked colour",
+  "en": "Picked colour"
+ },
+ {
+  "id": "9f960452",
+  "key": "Undo (Ctrl+Z)",
+  "tr": "Undo (Ctrl+Z)",
+  "en": "Undo (Ctrl+Z)"
+ },
+ {
+  "id": "af0461ed",
+  "key": "Redo (Ctrl+Shift+Z)",
+  "tr": "Redo (Ctrl+Shift+Z)",
+  "en": "Redo (Ctrl+Shift+Z)"
+ },
+ {
+  "id": "bb048336",
+  "key": "Copy (Ctrl+C)",
+  "tr": "Copy (Ctrl+C)",
+  "en": "Copy (Ctrl+C)"
+ },
+ {
+  "id": "81e6e878",
+  "key": "Copy and save (Ctrl+S)",
+  "tr": "Copy and save (Ctrl+S)",
+  "en": "Copy and save (Ctrl+S)"
+ },
+ {
+  "id": "d2ba88d2",
+  "key": "Pin to the screen",
+  "tr": "Pin to the screen",
+  "en": "Pin to the screen"
+ },
+ {
+  "id": "653214db",
+  "key": "Close (Esc)",
+  "tr": "Close (Esc)",
+  "en": "Close (Esc)"
+ },
+ {
   "id": "3d9e67f7",
   "key": "Copied to the clipboard",
   "tr": "Copied to the clipboard",

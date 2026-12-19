@@ -25,6 +25,12 @@
 //! seconds is given up. Every failure before the overlay stands ends in the notice "The snip could not be taken", never in silence. A
 //! second start while an overlay is up closes it and begins again.
 //!
+//! ANNOTATING (step 1b). A chosen region (a drag, a window, a monitor) does not end the snip any more: it stays on the screen with its
+//! handles, the mode toolbar is replaced by the annotation bar beside it (`annot_bar.rs`), and the user draws on it (`annotate.rs`, the
+//! model is `crate::annot`) until Copy, Save or Enter. The keys of that phase (tool letters, text, Ctrl+Z, Enter...) are read by the
+//! SAME hook that already takes Escape, Tab and F, extended for it (`snip::keys`); the overlay still never takes the foreground. The
+//! decision, and why the other way (activating the overlay once the user starts typing) was not taken, are in `annot/mod.rs`.
+//!
 //! THE FILES
 //! | file | what |
 //! |---|---|
@@ -34,7 +40,11 @@
 //! | `toolbar.rs` | Region / Window / Screen and the close button |
 //! | `notice.rs` | "Copied to the clipboard" and Save |
 //! | `bar.rs` | the glass and the fill the toolbar and the notice share |
+//! | `annotate.rs` | the annotation session of the overlay and how its shapes, text and handles are drawn |
+//! | `annot_bar.rs` | the tools, colours, sizes and actions beside the snip |
 
+mod annot_bar;
+mod annotate;
 mod bar;
 mod finish;
 mod notice;
@@ -54,6 +64,10 @@ use crate::snip::geom::Monitor;
 use crate::snip::keys::{Key, KeyGrab};
 use crate::snip::model::{Model, Outcome};
 use crate::win::monitors::MonitorInfo;
+use crate::annot::input::{self, Command};
+use crate::annot::model::{Color, Item, Tool};
+use annot_bar::{AnnotBarView, BarAction};
+use annotate::Annot;
 use finish::{Output, Source};
 use notice::NoticeView;
 use overlay::OverlayView;
@@ -72,6 +86,18 @@ pub struct State {
     pub model: Model,
     /// One per monitor, in the model's order.
     pub sources: Vec<Source>,
+    /// The annotation session, from the moment a region is chosen.
+    pub annot: Option<Annot>,
+}
+
+impl State {
+    /// The colour of the captured screen at `p` (virtual-screen pixels), for the picker.
+    pub fn pixel_at(&self, p: (i32, i32)) -> Option<Color> {
+        let s = self.sources.iter().find(|s| s.rect.contains(p.0, p.1))?;
+        let i = ((p.1 - s.rect.top) as usize * s.width as usize + (p.0 - s.rect.left) as usize) * 4;
+        let b = s.image.as_bytes(0)?.get(i..i + 3)?;
+        Some(Color(b[2], b[1], b[0]))
+    }
 }
 
 /// The overlay that is up.
@@ -79,6 +105,8 @@ struct Session {
     state: Entity<State>,
     overlays: Vec<WindowHandle<OverlayView>>,
     toolbar: Option<WindowHandle<ToolbarView>>,
+    /// The annotation bar, once a region is chosen (it replaces the toolbar).
+    annot_bar: Option<WindowHandle<AnnotBarView>>,
     // (kept alive: dropping them stops them)
     _tasks: Vec<Task<()>>,
     /// The hook that takes the keys from the program underneath; it goes off with the session.
@@ -270,7 +298,7 @@ fn begin(captured: Captured, cx: &mut App) {
     if let Some(p) = pointer {
         model.pointer_moved(p);
     }
-    let state = cx.new(|_| State { model, sources: sources.clone() });
+    let state = cx.new(|_| State { model, sources: sources.clone(), annot: None });
 
     let mut overlays = Vec::new();
     let mut placed: Vec<(isize, Rect)> = Vec::new();
@@ -323,28 +351,49 @@ fn begin(captured: Captured, cx: &mut App) {
     let keys = cx.spawn(async move |cx| {
         let mut watch = plan::EscWatch::default();
         loop {
-            cx.background_executor().timer(Duration::from_millis(30)).await;
+            // (20 ms: the keys of a text being typed wait for this tick, and the hook's fail-open beat is given here too)
+            cx.background_executor().timer(Duration::from_millis(20)).await;
             let keep_going = cx.update(|cx| {
                 if !cx.has_global::<Session>() {
                     return false;
                 }
-                let pressed = if crate::snip::keys::active() {
-                    crate::snip::keys::take_pressed()
-                } else if watch.feed(crate::snip::place::escape_down()) {
-                    vec![Key::Escape]
-                } else {
-                    Vec::new()
-                };
-                for key in pressed {
-                    match key {
-                        Key::Escape => {
-                            cancel(cx);
+                let annotating = is_annotating(cx);
+                if annotating {
+                    guard.annotating();
+                    crate::snip::keys::beat();
+                    if crate::snip::keys::active() {
+                        for ev in crate::snip::keys::take_events() {
+                            annot_key(ev, cx);
+                            if !cx.has_global::<Session>() {
+                                return false;
+                            }
+                        }
+                    } else if watch.feed(crate::snip::place::escape_down()) {
+                        // (no hook: Escape is looked at, and also reaches the program underneath)
+                        annot_command(Command::Escape, cx);
+                        if !cx.has_global::<Session>() {
                             return false;
                         }
-                        Key::Tab => toggle_snap(cx),
-                        Key::Full => {
-                            if full_screen(cx) {
+                    }
+                } else {
+                    let pressed = if crate::snip::keys::active() {
+                        crate::snip::keys::take_pressed()
+                    } else if watch.feed(crate::snip::place::escape_down()) {
+                        vec![Key::Escape]
+                    } else {
+                        Vec::new()
+                    };
+                    for key in pressed {
+                        match key {
+                            Key::Escape => {
+                                cancel(cx);
                                 return false;
+                            }
+                            Key::Tab => toggle_snap(cx),
+                            Key::Full => {
+                                if full_screen(cx) {
+                                    return false;
+                                }
                             }
                         }
                     }
@@ -352,7 +401,10 @@ fn begin(captured: Captured, cx: &mut App) {
                 // nothing else ends an overlay nobody is looking at
                 let fg = crate::snip::place::foreground();
                 let ours = fg != 0 && crate::snip::place::is_ours(fg);
-                let dragging = cx.try_global::<Session>().is_some_and(|s| s.state.read(cx).model.dragging());
+                let dragging = cx.try_global::<Session>().is_some_and(|s| {
+                    let st = s.state.read(cx);
+                    st.model.dragging() || st.annot.as_ref().is_some_and(|a| a.gesture.active())
+                });
                 if let Some(why) = guard.check_drag(started.elapsed().as_millis() as u64, fg, ours, dragging, crate::snip::place::screen_signature()) {
                     log::info!("snip: ended by the watch: {why:?}");
                     cancel(cx);
@@ -365,7 +417,7 @@ fn begin(captured: Captured, cx: &mut App) {
             }
         }
     });
-    cx.set_global(Session { state, overlays, toolbar, _tasks: vec![keys], _keys: grab });
+    cx.set_global(Session { state, overlays, toolbar, annot_bar: None, _tasks: vec![keys], _keys: grab });
     #[cfg(debug_assertions)]
     crate::testhook::run(cx);
 
@@ -428,21 +480,314 @@ pub(crate) fn test_step(step: crate::testhook::Step, cx: &mut App) {
             full_screen(cx);
         }
         Step::Take(region) => take(region, cx),
+        Step::Select(region) => select(region, cx),
         Step::Cancel => cancel(cx),
         Step::Wait => {}
+        Step::Tool(t) => annot_command(Command::Tool(t), cx),
+        Step::Drag { from, to, shift } => {
+            // (the same three calls the overlay makes, with a point in the middle: a drag is a press, moves and a release)
+            let f = |p: (i32, i32)| (p.0 as f32, p.1 as f32);
+            annot_pointer(Ptr::Down, f(from), shift, cx);
+            annot_pointer(Ptr::Move, ((from.0 + to.0) as f32 / 2.0, (from.1 + to.1) as f32 / 2.0), shift, cx);
+            annot_pointer(Ptr::Move, f(to), shift, cx);
+            annot_pointer(Ptr::Up, f(to), shift, cx);
+        }
+        Step::Click(at) => {
+            annot_pointer(Ptr::Down, (at.0 as f32, at.1 as f32), false, cx);
+            annot_pointer(Ptr::Up, (at.0 as f32, at.1 as f32), false, cx);
+        }
+        Step::Type(text) => annot_command(Command::Type(text), cx),
+        Step::Command(c) => annot_command(c, cx),
+        Step::Colour(c) => annot_do(BarAction::Colour(c), cx),
+        Step::Size(ix) => annot_do(BarAction::Size(ix), cx),
+        Step::Censor(m) => annot_do(BarAction::Censor(m), cx),
     }
 }
 
-/// F: the screen under the pointer is taken. True when the snip went on to its end (the session is closed).
+/// F: the screen under the pointer is chosen. Always false now: the session goes on (annotating) instead of ending.
 fn full_screen(cx: &mut App) -> bool {
     let Some(state) = cx.try_global::<Session>().map(|s| s.state.clone()) else { return false };
+    if state.read(cx).annot.is_some() {
+        return false;
+    }
     match state.update(cx, |s, _| s.model.full_screen()) {
         Outcome::Take(region) => {
-            take(region, cx);
-            true
+            // (the snip goes on as an annotation session: the overlay stays)
+            select(region, cx);
+            false
         }
         _ => false,
     }
+}
+
+/// A region was chosen (a drag, a window, a monitor): the snip goes on as an annotation session. The mode toolbar is replaced by the
+/// annotation bar, the keys begin to be taken (see `annot/mod.rs`), and the overlay keeps the region with its handles.
+pub(crate) fn select(region: Rect, cx: &mut App) {
+    let Some(state) = cx.try_global::<Session>().map(|s| s.state.clone()) else { return };
+    if state.read(cx).annot.is_some() {
+        return;
+    }
+    let (monitors, limit) = {
+        let st = state.read(cx);
+        (st.model.monitors().to_vec(), st.model.limit())
+    };
+    let on = plan::notice_monitor(&region, &monitors);
+    let Some(m) = monitors.get(on).copied() else { return };
+    state.update(cx, |s, cx| {
+        s.annot = Some(Annot::new(region, limit, m.scale));
+        cx.notify();
+    });
+    // the mode toolbar goes (its modes were for choosing)
+    let old = cx.update_global::<Session, _>(|s, _| s.toolbar.take());
+    if let Some(h) = old {
+        let _ = h.update(cx, |v, window, _| {
+            v.release_glass();
+            window.remove_window();
+        });
+    }
+    let bar_rect = plan::annot_bar_rect(&region, &m);
+    let infos = crate::win::monitors::list();
+    let (x, y, w, h) = crate::win::monitors::logical_bounds(bar_rect, m.scale);
+    let opts = hidden_popup(x, y, w, h, display_of(&m, &infos, cx), WindowBackgroundAppearance::Transparent);
+    let st = state.clone();
+    match cx.open_window_sync(opts, move |window, cx| cx.new(|cx| AnnotBarView::new(st, window, cx))) {
+        Ok(handle) => {
+            let hwnd = handle.update(cx, |_, window, _| hwnd_of(window)).unwrap_or(0);
+            cx.update_global::<Session, _>(|s, _| s.annot_bar = Some(handle));
+            cx.spawn(async move |cx| {
+                crate::snip::place::prepare_small(hwnd);
+                crate::snip::place::place_small(hwnd, bar_rect);
+                cx.update(|cx| {
+                    let _ = handle.update(cx, |v, _, cx| v.start_glass(cx));
+                });
+            })
+            .detach();
+        }
+        Err(e) => log::warn!("snip: the annotation bar could not be made: {e:#}"),
+    }
+    // the keys: from here the hook takes the annotation keys (it fails open if this thread stops beating). A scripted test run
+    // (debug builds, `HYPERSNIP_TEST`) drives the session itself and must not take the keys of whoever is at the keyboard meanwhile.
+    #[cfg(debug_assertions)]
+    let take_keys = std::env::var_os("HYPERSNIP_TEST").is_none();
+    #[cfg(not(debug_assertions))]
+    let take_keys = true;
+    if take_keys && let Some(k) = cx.try_global::<Session>().and_then(|s| s._keys.as_ref()) {
+        k.begin_annotate();
+    }
+}
+
+fn is_annotating(cx: &App) -> bool {
+    cx.try_global::<Session>().is_some_and(|s| s.state.read(cx).annot.is_some())
+}
+
+/// The pointer events of the annotation phase, from the overlay (`p` in device pixels of the virtual screen).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Ptr {
+    Down,
+    Move,
+    Up,
+}
+
+pub(crate) fn annot_pointer(kind: Ptr, p: (f32, f32), shift: bool, cx: &mut App) {
+    use crate::annot::gesture::Done;
+    let Some(state) = cx.try_global::<Session>().map(|s| s.state.clone()) else { return };
+    let done = state.update(cx, |s, cx| {
+        let a = s.annot.as_mut()?;
+        let r = match kind {
+            Ptr::Down => {
+                a.gesture.press(&mut a.doc, p, shift);
+                Done::Nothing
+            }
+            Ptr::Move => {
+                if !a.gesture.active() {
+                    return None;
+                }
+                a.gesture.moved(&mut a.doc, p, shift);
+                Done::Nothing
+            }
+            Ptr::Up => a.gesture.released(&mut a.doc, p, shift),
+        };
+        cx.notify();
+        Some(r)
+    });
+    let Some(done) = done else { return };
+    if let Done::Pick(at) = done {
+        let picked = state.read(cx).pixel_at((at.0.round() as i32, at.1.round() as i32));
+        if let Some(c) = picked {
+            state.update(cx, |s, cx| {
+                if let Some(a) = s.annot.as_mut() {
+                    a.doc.custom = Some(c);
+                    a.doc.set_color(c);
+                }
+                cx.notify();
+            });
+        }
+    }
+    if kind != Ptr::Move {
+        annot_after(cx);
+    }
+}
+
+/// After a change that is over: the typing mode of the key hook follows the text being typed, and the censors' previews are made.
+fn annot_after(cx: &mut App) {
+    let Some(state) = cx.try_global::<Session>().map(|s| s.state.clone()) else { return };
+    let typing = state.update(cx, |s, cx| {
+        let sources = s.sources.clone();
+        let a = s.annot.as_mut()?;
+        if !a.gesture.active() {
+            a.refresh_patches(&sources);
+        }
+        cx.notify();
+        Some(a.doc.editing.is_some())
+    });
+    if let (Some(typing), Some(k)) = (typing, cx.try_global::<Session>().and_then(|s| s._keys.as_ref())) {
+        k.set_typing(typing);
+    }
+}
+
+/// One key of the session, from the hook.
+fn annot_key(ev: input::KeyInput, cx: &mut App) {
+    let typing = cx.try_global::<Session>().is_some_and(|s| s.state.read(cx).annot.as_ref().is_some_and(|a| a.doc.editing.is_some()));
+    if let Some(cmd) = input::command(&ev, typing) {
+        annot_command(cmd, cx);
+    }
+}
+
+/// How the session ends in a picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Finish {
+    /// Enter: copy, and save too when the setting says so.
+    Default,
+    /// Ctrl+C.
+    CopyOnly,
+    /// Ctrl+S and the Save button: copy and save.
+    Save,
+}
+
+/// A command of the session, from a key, a button or the test script.
+pub(crate) fn annot_command(cmd: Command, cx: &mut App) {
+    let Some(state) = cx.try_global::<Session>().map(|s| s.state.clone()) else { return };
+    match cmd {
+        Command::Copy => return finish_annot(Finish::CopyOnly, cx),
+        Command::Save => return finish_annot(Finish::Save, cx),
+        Command::Default => return finish_annot(Finish::Default, cx),
+        _ => {}
+    }
+    let mut cancel_it = false;
+    state.update(cx, |s, cx| {
+        let Some(a) = s.annot.as_mut() else { return };
+        match cmd {
+            Command::Tool(t) => {
+                a.doc.finish_edit();
+                a.gesture.abort(&mut a.doc);
+                a.doc.tool = t;
+                // (a drawing tool starts afresh: the colour and size it is given must not recolour the item last drawn)
+                if t != Tool::Select {
+                    a.doc.selected = None;
+                }
+            }
+            Command::Undo => {
+                a.gesture.abort(&mut a.doc);
+                a.doc.undo();
+            }
+            Command::Redo => {
+                a.gesture.abort(&mut a.doc);
+                a.doc.redo();
+            }
+            Command::Delete => {
+                a.doc.delete_selected();
+            }
+            Command::Escape => {
+                // a drag in the air is dropped first, then the typing ends, then the selection goes, and only then the snip is cancelled
+                if a.gesture.active() {
+                    a.gesture.abort(&mut a.doc);
+                } else if !a.doc.escape() {
+                    cancel_it = true;
+                }
+            }
+            Command::Type(t) => {
+                a.doc.type_text(&t);
+            }
+            Command::Backspace => {
+                a.doc.backspace();
+            }
+            Command::Newline => {
+                a.doc.type_text("\n");
+            }
+            Command::FinishText => a.doc.finish_edit(),
+            Command::Copy | Command::Save | Command::Default => {}
+        }
+        cx.notify();
+    });
+    if cancel_it {
+        return cancel(cx);
+    }
+    annot_after(cx);
+}
+
+/// A button of the annotation bar.
+pub(crate) fn annot_do(action: BarAction, cx: &mut App) {
+    let Some(state) = cx.try_global::<Session>().map(|s| s.state.clone()) else { return };
+    match action {
+        BarAction::Tool(t) => annot_command(Command::Tool(t), cx),
+        BarAction::Undo => annot_command(Command::Undo, cx),
+        BarAction::Redo => annot_command(Command::Redo, cx),
+        BarAction::Copy => annot_command(Command::Copy, cx),
+        BarAction::Save => annot_command(Command::Save, cx),
+        BarAction::Close => cancel(cx),
+        BarAction::Pin => {
+            // The hook for step 1c (pin to the screen): until it exists the button copies, so that a click is never silent.
+            log::info!("snip: pin is not built yet; copying");
+            annot_command(Command::Copy, cx);
+        }
+        BarAction::Colour(c) => {
+            state.update(cx, |s, cx| {
+                if let Some(a) = s.annot.as_mut() {
+                    a.doc.set_color(c);
+                }
+                cx.notify();
+            });
+            annot_after(cx);
+        }
+        BarAction::Size(ix) => {
+            state.update(cx, |s, cx| {
+                if let Some(a) = s.annot.as_mut() {
+                    a.doc.set_size(ix);
+                }
+                cx.notify();
+            });
+            annot_after(cx);
+        }
+        BarAction::Censor(m) => {
+            state.update(cx, |s, cx| {
+                if let Some(a) = s.annot.as_mut() {
+                    a.doc.finish_edit();
+                    a.doc.tool = Tool::Censor;
+                    a.doc.set_censor_mode(m);
+                }
+                cx.notify();
+            });
+            annot_after(cx);
+        }
+    }
+}
+
+/// The session ends in a picture: what is being typed is finished, and the snip goes the way of any other, with the annotations.
+fn finish_annot(how: Finish, cx: &mut App) {
+    let Some(state) = cx.try_global::<Session>().map(|s| s.state.clone()) else { return };
+    let taken = state.update(cx, |s, _| {
+        let a = s.annot.as_mut()?;
+        a.doc.finish_edit();
+        a.gesture.abort(&mut a.doc);
+        Some((a.doc.sel, a.doc.items.clone()))
+    });
+    let Some((region, items)) = taken else { return };
+    let autosave = match how {
+        Finish::Default => None,
+        Finish::CopyOnly => Some(false),
+        Finish::Save => Some(true),
+    };
+    take_items(region, items, autosave, cx);
 }
 
 /// The overlay's windows close and the session ends. Returns what it held, so that the caller can still use its state.
@@ -458,6 +803,12 @@ fn close_session(cx: &mut App) -> Option<Session> {
         });
     }
     if let Some(h) = &s.toolbar {
+        let _ = h.update(cx, |v, window, _| {
+            v.release_glass();
+            window.remove_window();
+        });
+    }
+    if let Some(h) = &s.annot_bar {
         let _ = h.update(cx, |v, window, _| {
             v.release_glass();
             window.remove_window();
@@ -479,8 +830,14 @@ pub(crate) fn ui_font(cx: &App) -> gpui::SharedString {
     gpui_kit::component::theme::Theme::global(cx).font_family.clone()
 }
 
-/// The user took `region` (device px of the virtual screen): the overlay goes away at once and the rest happens on a thread.
+/// The user took `region` (device px of the virtual screen) as it is: the overlay goes away at once and the rest happens on a thread.
 fn take(region: Rect, cx: &mut App) {
+    take_items(region, Vec::new(), None, cx);
+}
+
+/// The snip is finished: `region` with `items` drawn on it. `autosave`: `Some` overrides the setting that saves every snip (Ctrl+C
+/// copies only, Ctrl+S saves too; Enter leaves it to the setting).
+fn take_items(region: Rect, items: Vec<Item>, autosave: Option<bool>, cx: &mut App) {
     let Some(session) = close_session(cx) else { return };
     let (sources, monitors) = {
         let st = session.state.read(cx);
@@ -488,12 +845,15 @@ fn take(region: Rect, cx: &mut App) {
     };
     drop(session);
     let on = plan::notice_monitor(&region, &monitors);
-    let settings = cx.try_global::<Settings>().cloned().unwrap_or_default();
+    let mut settings = cx.try_global::<Settings>().cloned().unwrap_or_default();
+    if let Some(save) = autosave {
+        settings.autosave = save;
+    }
     let out = Output::of(&settings);
     work_begin();
     let (tx, rx) = futures::channel::oneshot::channel();
     let spawned = std::thread::Builder::new().name("hypersnip-copy".into()).spawn(move || {
-        let made = finish::run(&sources, region, &settings, &out);
+        let made = finish::run(&sources, region, &items, &settings, &out);
         // (the pictures go with this thread: the memory is back before the notice has been read)
         drop(sources);
         let _ = tx.send(made);
