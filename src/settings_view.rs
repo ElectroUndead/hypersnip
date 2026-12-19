@@ -1,0 +1,311 @@
+//! The settings window: a small window of gpui-kit, in rustyfiles' look. It opens from the tray menu (or a plain second start of the
+//! program) and edits the global [`Settings`]; every change is written to `settings.toml` a moment later, off the interface thread.
+//!
+//! The hotkey is typed into: click its field and press the shortcut (Escape leaves it alone). The registration itself is the tray
+//! thread's (`win::tray`); this only tells `main::hotkey_changed`.
+
+use std::time::Duration;
+
+use gpui_kit::component::TitleBar;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use crate::hotkey::{self, Hotkey};
+use crate::look::{self, Look};
+use crate::settings::{self, Format, Settings};
+use crate::text;
+use crate::win::autostart;
+
+pub const WIDTH: f32 = 540.0;
+pub const HEIGHT: f32 = 600.0;
+
+struct SettingsWindow(WindowHandle<SettingsView>);
+
+impl Global for SettingsWindow {}
+
+/// Opens the window, or brings the open one forward.
+pub fn open(cx: &mut App) {
+    if let Some(w) = cx.try_global::<SettingsWindow>().map(|w| w.0)
+        && w.update(cx, |_, window, _| window.activate_window()).is_ok()
+    {
+        cx.activate(true);
+        return;
+    }
+    let base = TitleBar::window_options();
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx))),
+        window_min_size: Some(size(px(WIDTH), px(HEIGHT))),
+        titlebar: base.titlebar.map(|t| TitlebarOptions { title: Some(text::settings_title().into()), ..t }),
+        ..base
+    };
+    match cx.open_window_sync(options, |window, cx| cx.new(|cx| SettingsView::new(window, cx))) {
+        Ok(handle) => {
+            cx.set_global(SettingsWindow(handle));
+            cx.activate(true);
+        }
+        Err(e) => log::warn!("the settings window could not be made: {e:#}"),
+    }
+}
+
+pub struct SettingsView {
+    folder: Entity<InputState>,
+    /// The hotkey field is waiting for the shortcut.
+    capturing: bool,
+    focus: FocusHandle,
+    /// Counts changes, so that only the last of a burst is written.
+    save_gen: u64,
+    _subs: Vec<Subscription>,
+}
+
+impl SettingsView {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let look = look::current(cx);
+        look::apply(&look, &look::current_rf(cx), window, cx);
+        let current = cx.global::<Settings>().clone();
+        let folder = cx.new(|cx| InputState::new(window, cx).placeholder(text::save_folder_hint()));
+        folder.update(cx, |s, cx| s.set_value(current.save_dir.clone(), window, cx));
+        let mut subs = Vec::new();
+        subs.push(cx.subscribe_in(&folder, window, |this, input, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::Change) {
+                let value = input.read(cx).value().trim().to_string();
+                this.change(cx, |s| s.save_dir = value);
+            }
+        }));
+        // rustyfiles' look changed, or Windows' dark mode: the window follows
+        subs.push(cx.observe_global_in::<look::Current>(window, |_, window, cx| {
+            let look = look::current(cx);
+            look::apply(&look, &look::current_rf(cx), window, cx);
+            cx.notify();
+        }));
+        subs.push(cx.observe_window_appearance(window, |_, window, cx| {
+            let look = look::current(cx);
+            look::apply(&look, &look::current_rf(cx), window, cx);
+            cx.notify();
+        }));
+        // what the registry says about "start with Windows" is the truth, not what was stored
+        cx.spawn(async move |this, cx| {
+            if let Some(on) = crate::blocking::run("hypersnip-autostart-read", autostart::is_on).await {
+                let _ = this.update(cx, |_, cx| {
+                    if cx.global::<Settings>().start_with_windows != on {
+                        cx.update_global::<Settings, _>(|s, _| s.start_with_windows = on);
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+        SettingsView { folder, capturing: false, focus: cx.focus_handle(), save_gen: 0, _subs: subs }
+    }
+
+    /// Changes the global settings and writes them a moment later.
+    fn change(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Settings)) {
+        cx.update_global::<Settings, _>(|s, _| f(s));
+        cx.notify();
+        self.save_gen += 1;
+        let generation = self.save_gen;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(400)).await;
+            let Ok(current) = this.update(cx, |t, cx| (t.save_gen == generation).then(|| cx.global::<Settings>().clone())) else { return };
+            if let Some(s) = current
+                && let Err(e) = cx.background_executor().spawn(async move { settings::save(&s) }).await
+            {
+                log::warn!("the settings could not be written: {e}");
+            }
+        })
+        .detach();
+    }
+
+    fn set_autostart(&mut self, on: bool, cx: &mut Context<Self>) {
+        let exe = std::env::current_exe().unwrap_or_default();
+        cx.spawn(async move |this, cx| {
+            let done = crate::blocking::run("hypersnip-autostart", move || autostart::set(on, &exe) && autostart::is_on() == on).await;
+            let _ = this.update(cx, |t, cx| {
+                // (the switch shows what the registry now says)
+                let actual = if done == Some(true) { on } else { !on };
+                t.change(cx, |s| s.start_with_windows = actual);
+            });
+        })
+        .detach();
+    }
+
+    fn key_pressed(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+        if !self.capturing {
+            return;
+        }
+        cx.stop_propagation();
+        let k = &ev.keystroke;
+        if k.key == "escape" {
+            self.capturing = false;
+            cx.notify();
+            return;
+        }
+        let Some(vk) = hotkey::vk_from_key_name(&k.key) else { return };
+        let mut mods = 0;
+        for (on, bit) in [(k.modifiers.control, hotkey::CTRL), (k.modifiers.alt, hotkey::ALT), (k.modifiers.shift, hotkey::SHIFT), (k.modifiers.platform, hotkey::WIN)] {
+            if on {
+                mods |= bit;
+            }
+        }
+        let text = Hotkey { mods, vk }.text();
+        // (a letter alone would take that letter away from typing: it is not a hotkey, and the field keeps waiting)
+        if Hotkey::parse(&text).is_none() {
+            return;
+        }
+        self.capturing = false;
+        self.change(cx, |s| s.hotkey = text);
+        crate::hotkey_changed(cx);
+    }
+}
+
+/// A switch, 40 by 22.
+fn switch(id: &'static str, on: bool, look: &Look, cx: &mut Context<SettingsView>, flip: impl Fn(&mut SettingsView, &mut Context<SettingsView>) + 'static) -> impl IntoElement {
+    let p = &look.palette;
+    let (track, knob) = if on { (p.accent, p.accent_text) } else { (p.border, p.text_secondary) };
+    div()
+        .id(id)
+        .w(px(40.))
+        .h(px(22.))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(track)
+        .cursor_pointer()
+        .child(div().absolute().top(px(3.)).left(px(if on { 21. } else { 3. })).size(px(16.)).rounded_full().bg(knob))
+        .on_click(cx.listener(move |this, _, _, cx| flip(this, cx)))
+}
+
+/// A button-like chip.
+fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool, look: &Look) -> Stateful<Div> {
+    let p = &look.palette;
+    let (hover, pressed) = (p.hover, p.pressed);
+    div()
+        .id(id)
+        .h(px(30.))
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .rounded(px(7.))
+        .cursor_pointer()
+        .when(on, |d| d.bg(p.accent).text_color(p.accent_text))
+        .when(!on, |d| d.bg(p.tile_bg).hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed)))
+        .child(label.into())
+}
+
+/// One row of the window: what it is, a line of explanation, and its control on the right.
+fn row(label: &'static str, hint: Option<&'static str>, look: &Look, control: impl IntoElement) -> Div {
+    let p = &look.palette;
+    h_flex()
+        .w_full()
+        .gap(px(16.))
+        .items_center()
+        .justify_between()
+        .p(px(14.))
+        .rounded(px(8.))
+        .bg(p.card_bg)
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(2.))
+                .child(div().font_weight(FontWeight::MEDIUM).child(label))
+                .children(hint.map(|h| div().text_size(px(12.)).text_color(p.text_secondary).child(h))),
+        )
+        .child(control)
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let look = look::current(cx);
+        let p = look.palette;
+        let s = cx.global::<Settings>().clone();
+        let registered = crate::hotkey_registered(cx);
+
+        let formats = h_flex().gap(px(6.)).children(Format::ALL.into_iter().map(|f| {
+            chip(("format", f as usize), f.label(), s.format == f, &look).on_click(cx.listener(move |this, _, _, cx| this.change(cx, |s| s.format = f)))
+        }));
+        let step = |id: &'static str, label: &'static str, delta: i32| {
+            chip(id, label, false, &look).on_click(cx.listener(move |this, _, _, cx| {
+                this.change(cx, |s| s.quality = (i32::from(s.quality) + delta).clamp(1, 100) as u8);
+            }))
+        };
+        let quality = h_flex().gap(px(6.)).items_center().child(step("q-down", "−", -5)).child(div().w(px(34.)).flex().justify_center().child(s.quality.to_string())).child(step("q-up", "+", 5));
+
+        let hotkey_label: SharedString = if self.capturing {
+            text::hotkey_prompt().into()
+        } else if s.hotkey.is_empty() {
+            text::hotkey_none().into()
+        } else {
+            s.hotkey.clone().into()
+        };
+        let capturing = self.capturing;
+        let focus = self.focus.clone();
+        let hotkey_field = h_flex()
+            .gap(px(6.))
+            .items_center()
+            .child(
+                chip("hotkey", hotkey_label, capturing, &look)
+                    .track_focus(&focus)
+                    .min_w(px(120.))
+                    .justify_center()
+                    .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| this.key_pressed(ev, cx)))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.capturing = true;
+                        this.focus.focus(window, cx);
+                        cx.notify();
+                    })),
+            )
+            .when(!s.hotkey.is_empty() && !capturing, |d| {
+                d.child(chip("hotkey-clear", text::clear(), false, &look).on_click(cx.listener(|this, _, _, cx| {
+                    this.change(cx, |s| s.hotkey.clear());
+                    crate::hotkey_changed(cx);
+                })))
+            });
+
+        v_flex()
+            .size_full()
+            .bg(p.window_bg)
+            .text_color(p.text)
+            .text_sm()
+            .child(TitleBar::new().bg(p.titlebar_bg).border_color(p.divider).child(div().px(px(12.)).font_weight(FontWeight::MEDIUM).child(text::settings_title())))
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .p(px(16.))
+                    .gap(px(10.))
+                    .bg(p.content_bg)
+                    .child(row(text::save_folder(), Some(text::save_folder_hint()), &look, div().w(px(220.)).child(Input::new(&self.folder))))
+                    .child(row(
+                        text::autosave(),
+                        Some(text::autosave_hint()),
+                        &look,
+                        switch("autosave", s.autosave, &look, cx, |this, cx| this.change(cx, |s| s.autosave = !s.autosave)),
+                    ))
+                    .child(row(text::picture_format(), (s.format == Format::Webp).then(text::webp_note), &look, formats))
+                    .when(s.format == Format::Jpeg, |d| d.child(row(text::jpeg_quality(), None, &look, quality)))
+                    .child(row(
+                        text::hotkey(),
+                        Some(if !s.hotkey.is_empty() && !registered && !capturing { text::hotkey_taken() } else { text::hotkey_hint() }),
+                        &look,
+                        hotkey_field,
+                    ))
+                    .child(row(
+                        text::autostart(),
+                        Some(text::autostart_hint()),
+                        &look,
+                        switch("autostart", s.start_with_windows, &look, cx, |this, cx| {
+                            let on = !cx.global::<Settings>().start_with_windows;
+                            this.set_autostart(on, cx);
+                        }),
+                    )),
+            )
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                // a click elsewhere ends the wait for a shortcut
+                if this.capturing {
+                    this.capturing = false;
+                    cx.notify();
+                }
+            }))
+    }
+}

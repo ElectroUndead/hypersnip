@@ -1,0 +1,239 @@
+//! HyperSnip's own settings, `settings.toml` in its config folder (`HYPERSNIP_CONFIG_DIR` for test copies, else `%APPDATA%\hypersnip`).
+//! Read key by key, so a value a newer version wrote (or a typo) falls back to its default and never throws the rest away. Everything
+//! here is off or empty by default: a fresh install copies to the clipboard and does nothing else.
+
+use std::path::{Path, PathBuf};
+
+use gpui_kit::Global;
+
+/// The picture format of a saved snip. The clipboard always gets a PNG and the old bitmap formats, whatever this says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Format {
+    #[default]
+    Png,
+    Jpeg,
+    /// Written lossless: the image crate has no lossy WebP encoder, so the quality setting does not apply to it.
+    Webp,
+}
+
+impl Format {
+    pub const ALL: [Format; 3] = [Format::Png, Format::Jpeg, Format::Webp];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Format::Png => "png",
+            Format::Jpeg => "jpeg",
+            Format::Webp => "webp",
+        }
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Format::Jpeg => "jpg",
+            other => other.code(),
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Format> {
+        match code.trim().to_ascii_lowercase().as_str() {
+            "png" => Some(Format::Png),
+            "jpeg" | "jpg" => Some(Format::Jpeg),
+            "webp" => Some(Format::Webp),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Format::Png => "PNG",
+            Format::Jpeg => "JPEG",
+            Format::Webp => "WebP",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Settings {
+    /// Where snips are saved; empty is `Pictures\Screenshots`.
+    pub save_dir: String,
+    /// Save every snip without asking (the notice's Save button is then not offered).
+    pub autosave: bool,
+    pub format: Format,
+    /// JPEG quality, 1 to 100.
+    pub quality: u8,
+    /// The global hotkey as `hotkey::Hotkey::text` writes it; empty is none.
+    pub hotkey: String,
+    /// Remembered for the settings window; the registry's `Run` value is what really starts it (`win::autostart`).
+    pub start_with_windows: bool,
+}
+
+pub const DEFAULT_QUALITY: u8 = 90;
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { save_dir: String::new(), autosave: false, format: Format::Png, quality: DEFAULT_QUALITY, hotkey: String::new(), start_with_windows: false }
+    }
+}
+
+impl Global for Settings {}
+
+impl Settings {
+    pub fn parse(text: &str) -> Result<Settings, String> {
+        let table: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
+        let mut s = Settings::default();
+        if let Some(v) = table.get("save_dir").and_then(|v| v.as_str()) {
+            s.save_dir = v.trim().to_string();
+        }
+        if let Some(v) = table.get("autosave").and_then(|v| v.as_bool()) {
+            s.autosave = v;
+        }
+        if let Some(f) = table.get("format").and_then(|v| v.as_str()).and_then(Format::from_code) {
+            s.format = f;
+        }
+        if let Some(q) = table.get("quality").and_then(|v| v.as_integer()) {
+            s.quality = q.clamp(1, 100) as u8;
+        }
+        if let Some(v) = table.get("hotkey").and_then(|v| v.as_str()) {
+            // (only a hotkey that parses is kept: the file is read by a process that registers it)
+            if crate::hotkey::Hotkey::parse(v).is_some() {
+                s.hotkey = v.trim().to_string();
+            }
+        }
+        if let Some(v) = table.get("start_with_windows").and_then(|v| v.as_bool()) {
+            s.start_with_windows = v;
+        }
+        Ok(s)
+    }
+
+    pub fn to_toml(&self) -> String {
+        let mut t = toml::Table::new();
+        t.insert("save_dir".into(), self.save_dir.clone().into());
+        t.insert("autosave".into(), self.autosave.into());
+        t.insert("format".into(), self.format.code().into());
+        t.insert("quality".into(), i64::from(self.quality).into());
+        t.insert("hotkey".into(), self.hotkey.clone().into());
+        t.insert("start_with_windows".into(), self.start_with_windows.into());
+        t.to_string()
+    }
+
+    /// The folder snips go to: the chosen one, else `Pictures\Screenshots`. The shell is asked, so call it from a worker thread.
+    pub fn save_folder(&self) -> Option<PathBuf> {
+        if !self.save_dir.is_empty() {
+            return Some(PathBuf::from(&self.save_dir));
+        }
+        crate::snip::save::screenshots_dir()
+    }
+}
+
+/// HyperSnip's settings folder.
+pub fn config_dir() -> Option<PathBuf> {
+    config_dir_from(std::env::var_os("HYPERSNIP_CONFIG_DIR"), std::env::var_os("APPDATA"))
+}
+
+fn config_dir_from(override_dir: Option<std::ffi::OsString>, appdata: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    match override_dir.filter(|d| !d.is_empty()) {
+        Some(d) => Some(PathBuf::from(d)),
+        None => appdata.filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join("hypersnip")),
+    }
+}
+
+fn file() -> Option<PathBuf> {
+    config_dir().map(|d| d.join("settings.toml"))
+}
+
+/// Reads the file; a missing or broken one is the defaults (a broken one is logged).
+pub fn load() -> Settings {
+    let Some(path) = file() else { return Settings::default() };
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Settings::parse(&text).unwrap_or_else(|e| {
+            log::warn!("{}: {e}", path.display());
+            Settings::default()
+        }),
+        Err(_) => Settings::default(),
+    }
+}
+
+/// Writes the file through a temporary one, so a crash in the middle leaves the old settings.
+pub fn save(s: &Settings) -> std::io::Result<()> {
+    let Some(path) = file() else { return Err(std::io::Error::other("no settings folder")) };
+    write_atomic(&path, &s.to_toml())
+}
+
+fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_defaults_do_nothing_beyond_the_clipboard() {
+        let s = Settings::default();
+        assert!(!s.autosave && !s.start_with_windows);
+        assert!(s.hotkey.is_empty() && s.save_dir.is_empty());
+        assert_eq!((s.format, s.quality), (Format::Png, 90));
+        assert_eq!(Settings::parse("").unwrap(), s);
+    }
+
+    #[test]
+    fn it_round_trips() {
+        let s = Settings { save_dir: r"D:\shots".into(), autosave: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true };
+        assert_eq!(Settings::parse(&s.to_toml()).unwrap(), s);
+    }
+
+    #[test]
+    fn a_bad_value_falls_back_for_that_key_only() {
+        let s = Settings::parse("format = \"bmp\"\nquality = 500\nhotkey = \"Ctrl+\"\nautosave = \"yes\"\nsave_dir = \"E:\\\\x\"").unwrap();
+        assert_eq!(s.format, Format::Png);
+        assert_eq!(s.quality, 100, "out of range is held to the range");
+        assert!(s.hotkey.is_empty(), "a hotkey that does not parse is not kept");
+        assert!(!s.autosave);
+        assert_eq!(s.save_dir, r"E:\x");
+        assert_eq!(Settings::parse("quality = 0").unwrap().quality, 1);
+    }
+
+    #[test]
+    fn broken_toml_is_an_error() {
+        assert!(Settings::parse("format = \"png").is_err());
+    }
+
+    #[test]
+    fn formats_have_codes_and_extensions() {
+        for f in Format::ALL {
+            assert_eq!(Format::from_code(f.code()), Some(f));
+        }
+        assert_eq!(Format::from_code("JPG"), Some(Format::Jpeg));
+        assert_eq!(Format::Jpeg.extension(), "jpg");
+        assert_eq!(Format::Webp.extension(), "webp");
+    }
+
+    #[test]
+    fn the_test_folder_wins_over_appdata() {
+        assert_eq!(config_dir_from(Some(r"D:\cfg".into()), Some(r"C:\Roaming".into())), Some(PathBuf::from(r"D:\cfg")));
+        assert_eq!(config_dir_from(Some("".into()), Some(r"C:\Roaming".into())), Some(PathBuf::from(r"C:\Roaming\hypersnip")));
+        assert_eq!(config_dir_from(None, None), None);
+    }
+
+    #[test]
+    fn a_chosen_folder_is_used_as_it_is() {
+        let s = Settings { save_dir: r"D:\shots".into(), ..Settings::default() };
+        assert_eq!(s.save_folder(), Some(PathBuf::from(r"D:\shots")));
+    }
+
+    #[test]
+    fn writing_replaces_the_file_whole() {
+        let dir = std::env::temp_dir().join(format!("hypersnip-settings-{}", std::process::id()));
+        let path = dir.join("settings.toml");
+        write_atomic(&path, "a = 1").unwrap();
+        write_atomic(&path, "a = 2").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "a = 2");
+        assert!(!dir.join("settings.toml.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
