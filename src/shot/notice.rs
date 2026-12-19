@@ -79,7 +79,14 @@ impl NoticeView {
         let timer = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(200)).await;
-                let Ok(over) = this.update(cx, |t, _| plan::notice_expired(t.started.elapsed().as_millis() as u64, t.hovered, t.saving)) else { break };
+                // (the toolkit's hover can stay on when the notice comes up under a pointer that then leaves without a move over it, and
+                // the notice then stayed for good: a user on Discord, 2026-12-19; so the pointer's place is asked as well)
+                let Ok(over) = this.update(cx, |t, _| {
+                    let hovered = t.hovered && crate::snip::place::cursor_over(t.hwnd);
+                    plan::notice_expired(t.started.elapsed().as_millis() as u64, hovered, t.saving)
+                }) else {
+                    break;
+                };
                 if over {
                     cx.update(super::close_notice);
                     break;
