@@ -112,6 +112,11 @@ pub fn capture_screen() -> Result<(Shot, Vec<Monitor>, Duration), String> {
     }
     let mut shot = Shot::default();
     let mut err = None;
+    // rustyfiles' HyperGlass windows keep themselves out of screen captures (`WDA_EXCLUDEFROMCAPTURE`) where the glass works by
+    // Desktop Duplication; rf-glass asks every such window, in every rustyfiles process, to freeze and show itself for the length of
+    // the grab, as rustyfiles' own snip does. Without it HyperSnip outlined a rustyfiles window but the picture had none (the
+    // rustyfiles Discord, 2026-12-19). A no-op where nothing is excluded (Windows 11's capture sessions).
+    let reveal = rf_glass::reveal_for_capture();
     for m in &mons {
         match grab(screen, m.rect) {
             Ok(f) => shot.parts.push((m.rect, f)),
@@ -121,6 +126,7 @@ pub fn capture_screen() -> Result<(Shot, Vec<Monitor>, Duration), String> {
             }
         }
     }
+    drop(reveal);
     unsafe {
         ReleaseDC(None, screen);
     }
