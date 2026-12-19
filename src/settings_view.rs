@@ -1,8 +1,9 @@
-//! The settings window: a small window of gpui-kit, in rustyfiles' look. It opens from the tray menu (or a plain second start of the
-//! program) and edits the global [`Settings`]; every change is written to `settings.toml` a moment later, off the interface thread.
+//! The settings window: a small window of gpui-kit, in rustyfiles' look. A plain start opens it (so does a plain second start while
+//! one runs, and rustyfiles' Open button) and it edits the global [`Settings`]; every change is written to `settings.toml` a moment
+//! later, off the interface thread. With no hotkey set the program ends when this window closes (`main::settings_closed`).
 //!
-//! The hotkey is typed into: click its field and press the shortcut (Escape leaves it alone). The registration itself is the tray
-//! thread's (`win::tray`); this only tells `main::hotkey_changed`.
+//! The hotkey is typed into: click its field and press the shortcut (Escape leaves it alone). The registration itself is the hotkey
+//! thread's (`win::hotkey_host`); this only tells `main::hotkey_changed`.
 
 use std::time::Duration;
 
@@ -25,8 +26,18 @@ struct SettingsWindow(WindowHandle<SettingsView>);
 
 impl Global for SettingsWindow {}
 
+/// Whether the window is open.
+pub fn is_open(cx: &App) -> bool {
+    cx.has_global::<SettingsWindow>()
+}
+
+/// The seconds the delay row offers.
+const DELAYS: [u32; 3] = [3, 5, 10];
+
 /// Opens the window, or brings the open one forward.
 pub fn open(cx: &mut App) {
+    // (a process that was about to end because the window had closed is wanted again)
+    crate::shot::end_when_idle(false, cx);
     if let Some(w) = cx.try_global::<SettingsWindow>().map(|w| w.0)
         && w.update(cx, |_, window, _| window.activate_window()).is_ok()
     {
@@ -84,6 +95,12 @@ impl SettingsView {
             look::apply(&look, &look::current_rf(cx), window, cx);
             cx.notify();
         }));
+        // the window closing is the end of the program when there is no hotkey to hold
+        cx.on_release(|_, cx| {
+            cx.remove_global::<SettingsWindow>();
+            crate::settings_closed(cx);
+        })
+        .detach();
         // what the registry says about "start with Windows" is the truth, not what was stored
         cx.spawn(async move |this, cx| {
             if let Some(on) = crate::blocking::run("hypersnip-autostart-read", autostart::is_on).await {
@@ -258,9 +275,21 @@ impl Render for SettingsView {
             .when(!s.hotkey.is_empty() && !capturing, |d| {
                 d.child(chip("hotkey-clear", text::clear(), false, &look).on_click(cx.listener(|this, _, _, cx| {
                     this.change(cx, |s| s.hotkey.clear());
+                    // (starting with Windows is for holding a hotkey: with none, the entry goes too)
+                    if cx.global::<Settings>().start_with_windows {
+                        this.set_autostart(false, cx);
+                    }
                     crate::hotkey_changed(cx);
                 })))
             });
+
+        let delays = h_flex().gap(px(6.)).children(DELAYS.into_iter().map(|n| {
+            chip(("delay", n as usize), text::seconds(n), false, &look).on_click(cx.listener(move |_, _, window, cx| {
+                // (the window steps aside, or it would be in the picture)
+                window.minimize_window();
+                crate::shot::start_after(Duration::from_secs(u64::from(n)), cx);
+            }))
+        }));
 
         v_flex()
             .size_full()
@@ -290,15 +319,19 @@ impl Render for SettingsView {
                         &look,
                         hotkey_field,
                     ))
-                    .child(row(
-                        text::autostart(),
-                        Some(text::autostart_hint()),
-                        &look,
-                        switch("autostart", s.start_with_windows, &look, cx, |this, cx| {
-                            let on = !cx.global::<Settings>().start_with_windows;
-                            this.set_autostart(on, cx);
-                        }),
-                    )),
+                    // (starting with Windows is for holding the hotkey: with none there is nothing to start)
+                    .when(!s.hotkey.is_empty(), |d| {
+                        d.child(row(
+                            text::autostart(),
+                            Some(text::autostart_hint()),
+                            &look,
+                            switch("autostart", s.start_with_windows, &look, cx, |this, cx| {
+                                let on = !cx.global::<Settings>().start_with_windows;
+                                this.set_autostart(on, cx);
+                            }),
+                        ))
+                    })
+                    .child(row(text::snip_after(), Some(text::snip_after_hint()), &look, delays)),
             )
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                 // a click elsewhere ends the wait for a shortcut

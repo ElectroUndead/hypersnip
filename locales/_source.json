@@ -1,35 +1,5 @@
 [
  {
-  "id": "0bb57f45",
-  "key": "Snip",
-  "tr": "Snip",
-  "en": "Snip"
- },
- {
-  "id": "3a2c0503",
-  "key": "Snip after a delay",
-  "tr": "Snip after a delay",
-  "en": "Snip after a delay"
- },
- {
-  "id": "03fb98c6",
-  "key": "{n} seconds",
-  "tr": "{n} seconds",
-  "en": "{n} seconds"
- },
- {
-  "id": "4b058728",
-  "key": "Settings",
-  "tr": "Settings",
-  "en": "Settings"
- },
- {
-  "id": "c7b3d356",
-  "key": "Quit",
-  "tr": "Quit",
-  "en": "Quit"
- },
- {
   "id": "492e789d",
   "key": "Region",
   "tr": "Region",
@@ -354,10 +324,10 @@
   "en": "Press the keys…"
  },
  {
-  "id": "109ffc4a",
-  "key": "A global shortcut for a snip. rustyfiles starts one with Win+Shift+S by itself, so there is none here until you set one",
-  "tr": "A global shortcut for a snip. rustyfiles starts one with Win+Shift+S by itself, so there is none here until you set one",
-  "en": "A global shortcut for a snip. rustyfiles starts one with Win+Shift+S by itself, so there is none here until you set one"
+  "id": "d4c51f14",
+  "key": "A global shortcut for a snip. HyperSnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself",
+  "tr": "A global shortcut for a snip. HyperSnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself",
+  "en": "A global shortcut for a snip. HyperSnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself"
  },
  {
   "id": "5152fabe",
@@ -378,9 +348,27 @@
   "en": "Start with Windows"
  },
  {
-  "id": "78647225",
-  "key": "Keeps HyperSnip in the tray for its hotkey. Off by default",
-  "tr": "Keeps HyperSnip in the tray for its hotkey. Off by default",
-  "en": "Keeps HyperSnip in the tray for its hotkey. Off by default"
+  "id": "8113067d",
+  "key": "Starts HyperSnip hidden when you sign in, to hold the hotkey. Off by default",
+  "tr": "Starts HyperSnip hidden when you sign in, to hold the hotkey. Off by default",
+  "en": "Starts HyperSnip hidden when you sign in, to hold the hotkey. Off by default"
+ },
+ {
+  "id": "3a2c0503",
+  "key": "Snip after a delay",
+  "tr": "Snip after a delay",
+  "en": "Snip after a delay"
+ },
+ {
+  "id": "b8378bd8",
+  "key": "This window steps aside, then a snip starts after the wait: arrange the screen first, menus included",
+  "tr": "This window steps aside, then a snip starts after the wait: arrange the screen first, menus included",
+  "en": "This window steps aside, then a snip starts after the wait: arrange the screen first, menus included"
+ },
+ {
+  "id": "03fb98c6",
+  "key": "{n} seconds",
+  "tr": "{n} seconds",
+  "en": "{n} seconds"
  }
 ]

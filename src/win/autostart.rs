@@ -10,9 +10,10 @@ use windows::core::{HSTRING, PCWSTR};
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const VALUE: &str = "HyperSnip";
 
-/// The command Windows runs at sign-in: the exe, quoted. It stays resident (no `--snip`), for the hotkey and the tray icon.
+/// The command Windows runs at sign-in: the exe, quoted, with `--resident` so that no settings window pops up at every sign-in (a
+/// plain start opens it); the process stays only to hold the hotkey.
 pub fn command_for(exe: &std::path::Path) -> String {
-    format!("\"{}\"", exe.display())
+    format!("\"{}\" --resident", exe.display())
 }
 
 fn open(access: windows::Win32::System::Registry::REG_SAM_FLAGS) -> Option<HKEY> {
@@ -60,6 +61,6 @@ mod tests {
 
     #[test]
     fn the_command_quotes_the_path() {
-        assert_eq!(command_for(std::path::Path::new(r"C:\Program Files\HyperSnip\hypersnip.exe")), r#""C:\Program Files\HyperSnip\hypersnip.exe""#);
+        assert_eq!(command_for(std::path::Path::new(r"C:\Program Files\HyperSnip\hypersnip.exe")), r#""C:\Program Files\HyperSnip\hypersnip.exe" --resident"#);
     }
 }

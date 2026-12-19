@@ -3,12 +3,6 @@
 //! `cargo test write_the_source_list -- --ignored` to refresh `locales/_source.json`.
 
 pub const EN: &[(&str, &str)] = &[
-    // the tray menu
-    ("Snip", "Snip"),
-    ("Snip after a delay", "Snip after a delay"),
-    ("{n} seconds", "{n} seconds"),
-    ("Settings", "Settings"),
-    ("Quit", "Quit"),
     // the toolbar
     ("Region", "Region"),
     ("Drag a region, or click a window. Tab turns snapping to windows off", "Drag a region, or click a window. Tab turns snapping to windows off"),
@@ -67,9 +61,12 @@ pub const EN: &[(&str, &str)] = &[
     ("Hotkey", "Hotkey"),
     ("None", "None"),
     ("Press the keys…", "Press the keys…"),
-    ("A global shortcut for a snip. rustyfiles starts one with Win+Shift+S by itself, so there is none here until you set one", "A global shortcut for a snip. rustyfiles starts one with Win+Shift+S by itself, so there is none here until you set one"),
+    ("A global shortcut for a snip. HyperSnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself", "A global shortcut for a snip. HyperSnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself"),
     ("Another program has this shortcut", "Another program has this shortcut"),
     ("Clear", "Clear"),
     ("Start with Windows", "Start with Windows"),
-    ("Keeps HyperSnip in the tray for its hotkey. Off by default", "Keeps HyperSnip in the tray for its hotkey. Off by default"),
+    ("Starts HyperSnip hidden when you sign in, to hold the hotkey. Off by default", "Starts HyperSnip hidden when you sign in, to hold the hotkey. Off by default"),
+    ("Snip after a delay", "Snip after a delay"),
+    ("This window steps aside, then a snip starts after the wait: arrange the screen first, menus included", "This window steps aside, then a snip starts after the wait: arrange the screen first, menus included"),
+    ("{n} seconds", "{n} seconds"),
 ];

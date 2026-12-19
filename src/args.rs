@@ -11,8 +11,11 @@ pub struct Args {
     pub snip: bool,
     /// `--delay <seconds>`: wait this long before the snip (0 to 60).
     pub delay: u32,
-    /// `--settings`: open the settings window of the resident HyperSnip.
+    /// `--settings`: open the settings window (what a plain start does too; kept so older callers still work).
     pub settings: bool,
+    /// `--resident`: what "Start with Windows" runs. No window opens; the process stays only to hold the hotkey, and ends at once when
+    /// there is none.
+    pub resident: bool,
 }
 
 /// The longest delay a command line may ask for.
@@ -29,6 +32,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Args {
         match name.as_str() {
             "--snip" => out.snip = true,
             "--settings" => out.settings = true,
+            "--resident" => out.resident = true,
             "--delay" => {
                 let value = inline.or_else(|| it.next_if(|v| !v.starts_with("--")));
                 out.delay = value.and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0).min(MAX_DELAY);
@@ -80,5 +84,6 @@ mod tests {
         assert_eq!(p(&["--lang", "--theme", "dark"]).lang, None);
         assert_eq!(p(&["--lang", "--theme", "dark"]).theme.as_deref(), Some("dark"));
         assert!(p(&["--settings"]).settings);
+        assert!(p(&["--resident", "--theme", "dark"]).resident);
     }
 }

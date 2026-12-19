@@ -38,6 +38,9 @@ pub enum Signal {
     Show,
     /// `--snip`: take a snip now.
     Snip,
+    /// `--resident` (the sign-in start): nothing to do. It is sent only so that a start which finds one running ends quietly instead of
+    /// popping the settings window up at every sign-in.
+    Nothing,
 }
 
 impl Signal {
@@ -45,11 +48,12 @@ impl Signal {
         match self {
             Signal::Show => b"show",
             Signal::Snip => b"snip",
+            Signal::Nothing => b"none",
         }
     }
 
     fn parse(raw: &[u8]) -> Option<Signal> {
-        [Signal::Show, Signal::Snip].into_iter().find(|s| s.bytes() == raw)
+        [Signal::Show, Signal::Snip, Signal::Nothing].into_iter().find(|s| s.bytes() == raw)
     }
 }
 

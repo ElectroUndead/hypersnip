@@ -26,22 +26,28 @@ use std::time::Duration;
 use futures::StreamExt as _;
 use gpui_kit::*;
 
+use win::hotkey_host::HotkeyHost;
 use win::single::{Claim, Signal};
-use win::tray::{Cmd, Labels, Tray};
 
-/// The tray thread, held so that its icon is taken away when the program ends.
-struct TrayHost(Tray);
+/// The hotkey's thread, held so that the hotkey is taken away when the program ends.
+struct HotkeyHostGlobal(HotkeyHost);
 
-impl Global for TrayHost {}
+impl Global for HotkeyHostGlobal {}
 
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let args = args::parse(std::env::args().skip(1));
     i18n::init(args.lang.as_deref());
     let theme = args.theme.as_deref().map(look::rf_settings::ThemePref::from_setting);
-    // `--snip` asks the resident HyperSnip to take a snip; a plain start (or `--settings`) asks it to show its settings. With none
-    // resident, a snip is taken by this process alone, which ends after it; a plain start stays and is the resident one.
-    let signal = if args.snip { Signal::Snip } else { Signal::Show };
+    // `--snip` asks the resident HyperSnip to take a snip; a plain start (or `--settings`) asks it to show its settings; `--resident`
+    // (the sign-in start) asks it for nothing. With none resident, a snip is taken by this process alone, which ends after it.
+    let signal = if args.snip {
+        Signal::Snip
+    } else if args.resident {
+        Signal::Nothing
+    } else {
+        Signal::Show
+    };
     let signals = match win::single::claim(signal) {
         Claim::Shown => return,
         Claim::First(rx) => Some(rx),
@@ -51,7 +57,7 @@ fn main() {
     let delay = Duration::from_secs(u64::from(args.delay));
 
     // No window is the normal state of this program (the resident one has none; a snip's overlay closes before its notice opens): on
-    // Windows GPUI would end the program with the last window, so it is only ended on purpose (`Quit`, or `shot::ended`).
+    // Windows GPUI would end the program with the last window, so it is only ended on purpose (`shot::ended`, `settings_closed`).
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).with_quit_mode(QuitMode::Explicit).run(move |cx| {
         gpui_kit::init(cx);
         cx.set_global(settings::load());
@@ -62,7 +68,7 @@ fn main() {
                     cx.update(|cx| match signal {
                         Signal::Snip => shot::start(cx),
                         Signal::Show if resident => settings_view::open(cx),
-                        Signal::Show => {}
+                        Signal::Show | Signal::Nothing => {}
                     });
                 }
             })
@@ -72,55 +78,73 @@ fn main() {
             shot::run_standalone(delay, cx);
             return;
         }
-        run_resident(args.settings, cx);
+        // (a plain start shows the settings; the sign-in start shows nothing)
+        run_resident(!args.resident, cx);
     });
 }
 
-/// The resident process: no window, a tray icon and the hotkey; the settings window comes up on request.
+/// A plain start or the sign-in start: the hotkey's thread, and the settings window when it was a plain start. With no hotkey set the
+/// process only lives as long as the settings window (`settings_closed`); the sign-in start with none ends at once.
 fn run_resident(open_settings: bool, cx: &mut App) {
-    let (tx, mut rx) = futures::channel::mpsc::unbounded::<Cmd>();
+    let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
     let hotkey = hotkey::Hotkey::parse(&cx.global::<settings::Settings>().hotkey);
-    let labels = Labels {
-        tip: text::app_name().to_string(),
-        snip: text::tray_snip().to_string(),
-        delay: text::tray_delay().to_string(),
-        delays: win::tray::DELAYS.iter().map(|n| text::tray_seconds(*n)).collect(),
-        settings: text::settings().to_string(),
-        quit: text::quit().to_string(),
-    };
-    match Tray::start(tx, labels, hotkey) {
-        Some(tray) => cx.set_global(TrayHost(tray)),
-        None => log::warn!("running without a tray icon or a hotkey"),
+    match HotkeyHost::start(tx, hotkey) {
+        Some(host) => cx.set_global(HotkeyHostGlobal(host)),
+        None => log::warn!("running without a hotkey"),
     }
     cx.spawn(async move |cx| {
-        while let Some(cmd) = rx.next().await {
-            cx.update(|cx| match cmd {
-                Cmd::Snip => shot::start(cx),
-                Cmd::SnipAfter(n) => shot::start_after(Duration::from_secs(u64::from(n)), cx),
-                Cmd::Settings => settings_view::open(cx),
-                Cmd::Quit => {
-                    // (the icon goes first: a program that is only killed leaves it in the tray until the pointer passes over it)
-                    cx.remove_global::<TrayHost>();
-                    cx.quit();
-                }
-            });
+        while rx.next().await.is_some() {
+            cx.update(shot::start);
         }
     })
     .detach();
+    // (started by Windows with nothing to hold: a stale entry, or a hotkey cleared by hand in the file: it ends once its entry is gone)
+    let end_after = !open_settings && hotkey.is_none();
+    sync_autostart(hotkey.is_some(), end_after, cx);
     if open_settings {
         settings_view::open(cx);
     }
 }
 
-/// The settings window changed the hotkey.
-pub fn hotkey_changed(cx: &mut App) {
-    let hk = hotkey::Hotkey::parse(&cx.global::<settings::Settings>().hotkey);
-    if let Some(host) = cx.try_global::<TrayHost>() {
-        host.0.set_hotkey(hk);
-    }
+/// "Start with Windows" has no purpose without a hotkey, and an entry from before `--resident` would pop the settings window up at
+/// every sign-in: the entry is brought in line with the settings (written again with `--resident`, or taken away). A test copy leaves
+/// the user's real entry alone: it would point it at itself.
+fn sync_autostart(has_hotkey: bool, then_quit: bool, cx: &mut App) {
+    let test_copy = std::env::var_os("HYPERSNIP_CONFIG_DIR").is_some();
+    let exe = std::env::current_exe().unwrap_or_default();
+    cx.spawn(async move |cx| {
+        if !test_copy {
+            blocking::run("hypersnip-autostart-sync", move || {
+                if win::autostart::is_on() {
+                    let _ = win::autostart::set(has_hotkey, &exe);
+                }
+            })
+            .await;
+        }
+        if then_quit {
+            cx.update(|cx| cx.quit());
+        }
+    })
+    .detach();
 }
 
-/// Whether the tray holds the wanted hotkey now (false when none is wanted).
+/// The settings window changed the hotkey (or cleared it).
+pub fn hotkey_changed(cx: &mut App) {
+    let hk = hotkey::Hotkey::parse(&cx.global::<settings::Settings>().hotkey);
+    if let Some(host) = cx.try_global::<HotkeyHostGlobal>() {
+        host.0.set_hotkey(hk);
+    }
+    // (a cleared hotkey with no window open leaves nothing to keep the process for)
+    shot::end_when_idle(hk.is_none() && !settings_view::is_open(cx), cx);
+}
+
+/// The settings window was closed: with a hotkey the process stays to hold it, without one it ends.
+pub fn settings_closed(cx: &mut App) {
+    let none = cx.global::<settings::Settings>().hotkey.is_empty();
+    shot::end_when_idle(none, cx);
+}
+
+/// Whether the hotkey's thread holds the wanted hotkey now (false when none is wanted).
 pub fn hotkey_registered(cx: &App) -> bool {
-    cx.try_global::<TrayHost>().is_some_and(|h| h.0.hotkey_registered())
+    cx.try_global::<HotkeyHostGlobal>().is_some_and(|h| h.0.hotkey_registered())
 }

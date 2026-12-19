@@ -1,9 +1,9 @@
-//! Everything that talks to Windows and is not the snip itself: the monitors, the Pictures folder, the tray icon with the global
-//! hotkey, "start with Windows", the single-instance pipe.
+//! Everything that talks to Windows and is not the snip itself: the monitors, the Pictures folder, the global hotkey,
+//! "start with Windows", the single-instance pipe.
 
 pub mod autostart;
 pub mod known;
 pub mod monitors;
 pub mod registry;
 pub mod single;
-pub mod tray;
+pub mod hotkey_host;

@@ -4,27 +4,6 @@
 use crate::annot::model::{CensorMode, Tool};
 use crate::i18n::{fill, t};
 
-pub fn app_name() -> &'static str {
-    "HyperSnip"
-}
-
-// The tray menu
-pub fn tray_snip() -> &'static str {
-    t!("Snip")
-}
-pub fn tray_delay() -> &'static str {
-    t!("Snip after a delay")
-}
-pub fn tray_seconds(n: u32) -> String {
-    fill(t!("{n} seconds"), &[("n", &n.to_string())])
-}
-pub fn settings() -> &'static str {
-    t!("Settings")
-}
-pub fn quit() -> &'static str {
-    t!("Quit")
-}
-
 // The toolbar
 pub fn mode_region() -> &'static str {
     t!("Region")
@@ -113,7 +92,7 @@ pub fn hotkey_prompt() -> &'static str {
     t!("Press the keys…")
 }
 pub fn hotkey_hint() -> &'static str {
-    t!("A global shortcut for a snip. rustyfiles starts one with Win+Shift+S by itself, so there is none here until you set one")
+    t!("A global shortcut for a snip. HyperSnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself")
 }
 pub fn hotkey_taken() -> &'static str {
     t!("Another program has this shortcut")
@@ -125,7 +104,16 @@ pub fn autostart() -> &'static str {
     t!("Start with Windows")
 }
 pub fn autostart_hint() -> &'static str {
-    t!("Keeps HyperSnip in the tray for its hotkey. Off by default")
+    t!("Starts HyperSnip hidden when you sign in, to hold the hotkey. Off by default")
+}
+pub fn snip_after() -> &'static str {
+    t!("Snip after a delay")
+}
+pub fn snip_after_hint() -> &'static str {
+    t!("This window steps aside, then a snip starts after the wait: arrange the screen first, menus included")
+}
+pub fn seconds(n: u32) -> String {
+    fill(t!("{n} seconds"), &[("n", &n.to_string())])
 }
 
 // The annotation bar

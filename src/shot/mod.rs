@@ -4,7 +4,7 @@
 //! Tab and F, a delay.
 //!
 //! HOW TO START IT
-//! * the tray icon (a click, or Snip / Snip after a delay in its menu) and the global hotkey of the settings, in the resident process;
+//! * the global hotkey of the settings, held by the resident process (it has no tray icon), and the delay buttons of the settings window;
 //! * `hypersnip.exe --snip`: asks the resident one over the single-instance pipe (`win::single`); when none runs, a process of its own
 //!   does one snip and ends when it is over ([`run_standalone`]). rustyfiles' Win+Shift+S starts it this way.
 //!
@@ -80,6 +80,10 @@ static CAPTURING: AtomicBool = AtomicBool::new(false);
 static WORKING: AtomicUsize = AtomicUsize::new(0);
 /// This process is `--snip`: it ends when the snip is over.
 static STANDALONE: AtomicBool = AtomicBool::new(false);
+/// The process has no hotkey to hold and no window left (the settings were closed): it ends when the snip in hand is over.
+static END_WHEN_IDLE: AtomicBool = AtomicBool::new(false);
+/// Snips that wait out their delay (a timer is not a window or a thread, and must not be ended under).
+static DELAYED: AtomicUsize = AtomicUsize::new(0);
 
 /// What the overlay's windows share: the model (the mode, the drag, the highlight) and the pictures.
 pub struct State {
@@ -131,9 +135,10 @@ pub(crate) fn hwnd_of(window: &Window) -> isize {
     }
 }
 
-/// A snip is over; a `--snip` process has nothing more to do when nothing of it is left.
+/// A snip is over; a `--snip` process (or one with no hotkey and no window) has nothing more to do when nothing of it is left.
 fn ended(cx: &mut App) {
-    if STANDALONE.load(Ordering::Relaxed)
+    if (STANDALONE.load(Ordering::Relaxed) || END_WHEN_IDLE.load(Ordering::Relaxed))
+        && DELAYED.load(Ordering::Relaxed) == 0
         && plan::nothing_left(CAPTURING.load(Ordering::Relaxed), WORKING.load(Ordering::Relaxed), cx.has_global::<Session>(), cx.has_global::<NoticeHost>())
     {
         cx.quit();
@@ -165,11 +170,26 @@ pub fn run_standalone(delay: Duration, cx: &mut App) {
     }
 }
 
-/// Starts a snip after `wait` (the tray's delay entries: the user arranges the screen first, menus and tooltips included).
+/// The settings window is gone (or the hotkey was cleared with none open): with no hotkey the process has no purpose left, so it ends
+/// when what it is doing is done. `false` takes that back (a hotkey was set, or the settings were opened again).
+pub fn end_when_idle(on: bool, cx: &mut App) {
+    END_WHEN_IDLE.store(on, Ordering::Relaxed);
+    if on {
+        ended(cx);
+    }
+}
+
+/// Starts a snip after `wait` (the settings window's delay buttons: the user arranges the screen first, menus and tooltips included).
 pub fn start_after(wait: Duration, cx: &mut App) {
+    DELAYED.fetch_add(1, Ordering::Relaxed);
     cx.spawn(async move |cx| {
         cx.background_executor().timer(wait).await;
-        cx.update(start);
+        cx.update(|cx| {
+            DELAYED.fetch_sub(1, Ordering::Relaxed);
+            start(cx);
+            // (a start that did not begin anything leaves nothing behind)
+            ended(cx);
+        });
     })
     .detach();
 }

@@ -8,8 +8,11 @@ installed from rustyfiles' Settings › Add-ons.
 **Experimental.** It grows from rustyfiles' built-in snip; pinning, history, text recognition, scrolling capture and
 recording are planned. Please report what goes wrong in the [issues](https://github.com/gelenmedya/hypersnip/issues).
 
-* `hypersnip.exe` stays in the tray (Snip, Snip after a delay, Settings, Quit) and holds an optional global hotkey.
+* `hypersnip.exe` opens its Settings window and ends when the window closes. There is no tray icon. With a hotkey set it stays
+  running with no window, to hold the hotkey ("Start with Windows" starts it hidden at sign-in, with `--resident`); clear the
+  hotkey and it ends once no window is open. A second plain start shows the running one's Settings.
 * `hypersnip.exe --snip` takes a snip: it asks the running HyperSnip, or does one snip and ends when none runs.
+  `--snip --delay 5` waits five seconds first; the Settings window has buttons for 3, 5 and 10.
 * Region, window under the pointer (snapping, Tab turns it off), whole screen (F), over every monitor; copy to the clipboard,
   save to a folder as PNG, JPEG or WebP.
 
