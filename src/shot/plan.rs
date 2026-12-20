@@ -10,7 +10,7 @@ use crate::snip::clip::Written;
 use crate::snip::geom::Monitor;
 
 /// The toolbar's size, logical px.
-pub const TOOLBAR_W: f32 = 404.0;
+pub const TOOLBAR_W: f32 = 420.0;
 pub const TOOLBAR_H: f32 = 52.0;
 /// The gap between the top of the monitor and the toolbar, logical px.
 pub const TOOLBAR_TOP: f32 = 20.0;
@@ -308,8 +308,8 @@ mod tests {
     #[test]
     fn the_toolbar_is_centred_at_the_top_in_device_pixels() {
         let r = toolbar_rect(&mon(0, 0, 1920, 1080, 1.0));
-        assert_eq!((r.width(), r.height()), (404, 52));
-        assert_eq!(r.left, (1920 - 404) / 2);
+        assert_eq!((r.width(), r.height()), (420, 52));
+        assert_eq!(r.left, (1920 - 420) / 2);
         assert_eq!(r.top, 20);
         // 150 %: everything is 1.5 times larger in device pixels, and the gap too
         let r = toolbar_rect(&mon(-2560, -400, 0, 1040, 1.5));
@@ -339,7 +339,7 @@ mod tests {
     #[test]
     fn a_nonsense_scale_is_one() {
         let r = toolbar_rect(&mon(0, 0, 1000, 500, 0.0));
-        assert_eq!(r.width(), 404);
+        assert_eq!(r.width(), 420);
     }
 
     #[test]

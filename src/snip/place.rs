@@ -25,7 +25,7 @@ use std::sync::Mutex;
 use crate::rect::Rect;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_EXCLUDED_FROM_PEEK, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+    DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_EXCLUDED_FROM_PEEK, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
     DwmSetWindowAttribute,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -249,6 +249,9 @@ pub fn prepare_small(hwnd: isize) -> bool {
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
         SetWindowLongPtrW(h, GWL_EXSTYLE, overlay_ex_style(ex) as isize);
         let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        // (Windows 11's rounded corners, as its own flyouts have; Windows 10 ignores the attribute and keeps square ones)
+        let round = DWMWCP_ROUND.0 as u32;
+        let _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const u32 as *const _, size_of::<u32>() as u32);
     }
     // (the guard of the procedure has no place for this window, so it leaves its size and position to the toolkit)
     match install_proc(hwnd) {
