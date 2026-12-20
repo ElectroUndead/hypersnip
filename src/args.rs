@@ -19,6 +19,8 @@ pub struct Args {
     /// `--open hypersnip:snip/<id>`: what a click on the Windows notification starts. Opens that kept snip again for drawing and
     /// saving (in the resident HyperSnip when there is one). Only the number is taken from the address.
     pub open: Option<u64>,
+    /// `--toast-activated`: started by Windows for a click on a notification (`win::activator`); the snip to open comes from it.
+    pub toast_activated: bool,
 }
 
 /// The longest delay a command line may ask for.
@@ -36,6 +38,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Args {
             "--snip" => out.snip = true,
             "--settings" => out.settings = true,
             "--resident" => out.resident = true,
+            "--toast-activated" => out.toast_activated = true,
             "--open" => {
                 out.open = inline.or_else(|| it.next_if(|v| !v.starts_with("--"))).and_then(|v| crate::snip::kept::parse_uri(&v));
             }

@@ -63,7 +63,8 @@ fn toast_xml(title: &str, lines: &[&str], image_uri: Option<&str>, launch: Optio
     if let Some(uri) = image_uri {
         body.push_str(&format!("<image src=\"{}\"/>", escape(uri)));
     }
-    let open = launch.map(|l| format!(" activationType=\"protocol\" launch=\"{}\"", escape(l))).unwrap_or_default();
+    // (a foreground activation: Windows calls the registered activator, from the popup and from the notification centre alike)
+    let open = launch.map(|l| format!(" launch=\"{}\"", escape(l))).unwrap_or_default();
     format!("<toast{open}><visual><binding template=\"ToastGeneric\">{body}</binding></visual><audio silent=\"true\"/></toast>")
 }
 
@@ -101,10 +102,28 @@ fn register() -> Result<(), String> {
     if let Some(icon) = icon_file() {
         ok &= set(key, "IconUri", &icon.to_string_lossy());
     }
+    // (a click in the notification centre reaches the program only through this activator: `win::activator`)
+    let clsid = super::activator::clsid_text();
+    ok &= set(key, "CustomActivator", &clsid);
     unsafe {
         let _ = RegCloseKey(key);
     }
-    if ok { Ok(()) } else { Err("the notification ID could not be written".into()) }
+    if !ok {
+        return Err("the notification ID could not be written".into());
+    }
+    let exe = std::env::current_exe().map_err(|e| format!("the program's path: {e}"))?;
+    let server = HSTRING::from(format!(r"Software\Classes\CLSID\{clsid}\LocalServer32"));
+    let mut key = HKEY::default();
+    // SAFETY: as above.
+    let r = unsafe { RegCreateKeyExW(HKEY_CURRENT_USER, &server, None, None, REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, None, &mut key, None) };
+    if r != ERROR_SUCCESS {
+        return Err(format!("the notification activator could not be registered ({r:?})"));
+    }
+    let ok = set(key, "", &format!("\"{}\" {}", exe.display(), super::activator::ARG));
+    unsafe {
+        let _ = RegCloseKey(key);
+    }
+    if ok { Ok(()) } else { Err("the notification activator could not be written".into()) }
 }
 
 /// `HKCU\Software\Classes\hypersnip`: the `hypersnip:` addresses a click on the notification opens start this program with
@@ -164,7 +183,7 @@ mod tests {
     #[test]
     fn a_click_opens_the_snip_through_its_address() {
         let x = toast_xml("Copied", &["12 x 8", "Click"], None, Some("hypersnip:snip/12"));
-        assert!(x.starts_with("<toast activationType=\"protocol\" launch=\"hypersnip:snip/12\">"));
+        assert!(x.starts_with("<toast launch=\"hypersnip:snip/12\">"), "{x}");
         assert_eq!(x.matches("<text>").count(), 3);
         assert!(!toast_xml("Copied", &[], None, None).contains("launch"));
     }

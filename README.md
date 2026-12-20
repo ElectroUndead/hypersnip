@@ -16,8 +16,9 @@ are planned. Screen recording is planned as a separate add-on. Please report wha
 * Region, window under the pointer (snapping, Tab turns it off), whole screen (F), over every monitor; copy to the clipboard,
   save to a folder as PNG, JPEG or WebP.
 * After a snip: hypersnip's own notice, a Windows notification, or nothing (Settings). A click on the Windows notification opens
-  the snip again with the drawing tools (`hypersnip.exe --open hypersnip:snip/<id>`, registered under
-  `HKCU\Software\Classes\hypersnip`). The last 20 snips are kept for that in `%TEMP%\HyperSnip\snips`.
+  the snip again with the drawing tools, from the popup and from the notification centre: Windows starts the notification
+  activator registered for it (`HKCU\Software\Classes\CLSID\{D69668B0-B015-4375-87AF-A75F08D825E3}`, `hypersnip.exe
+  --toast-activated`). The last 20 snips are kept for that in `%TEMP%\HyperSnip\snips`.
 
 * Annotate before copying: after a region (or window, or screen) is chosen it stays editable (handles, drag to move) and a bar
   appears beside it: select, arrow, line, rectangle, ellipse, text, pencil, marker, numbered marker, censor (pixelate / blur / solid),

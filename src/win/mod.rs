@@ -1,6 +1,7 @@
 //! Everything that talks to Windows and is not the snip itself: the monitors, the Pictures folder, the global hotkey,
 //! "start with Windows", the single-instance pipe.
 
+pub mod activator;
 pub mod autostart;
 pub mod known;
 pub mod monitors;

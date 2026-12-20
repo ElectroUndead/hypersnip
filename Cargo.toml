@@ -32,6 +32,9 @@ env_logger = "0.11"
 embed-resource = "3"
 
 [target.'cfg(windows)'.dependencies]
+# the `implement` macro of the notification activator (`win::activator`) names this crate; the same windows-core the windows crate
+# already brings (no new crate is fetched)
+windows-core = "0.62"
 # HyperGlass: rustyfiles' live glass engine (no GPUI in it), from the rustyfiles main HyperTask is pinned to
 rf-glass = { git = "https://github.com/gelenmedya/rustyfiles", rev = "c9cc4c8a2d257e91e01d15694f2770c3b33ed28c" }
 windows = { version = "0.62", features = [
@@ -56,6 +59,7 @@ windows = { version = "0.62", features = [
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Notifications",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

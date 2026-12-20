@@ -36,7 +36,16 @@ impl Global for HotkeyHostGlobal {}
 
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
-    let args = args::parse(std::env::args().skip(1));
+    let mut args = args::parse(std::env::args().skip(1));
+    // (a click on a notification: Windows hands over the notification's address first, then it goes the way of `--open`)
+    if args.toast_activated {
+        let launch = win::activator::receive(Duration::from_secs(10));
+        args.open = launch.as_deref().and_then(snip::kept::parse_uri);
+        if args.open.is_none() {
+            log::warn!("notification click: no snip address came ({launch:?})");
+            return;
+        }
+    }
     i18n::init(args.lang.as_deref());
     let theme = args.theme.as_deref().map(look::rf_settings::ThemePref::from_setting);
     // `--snip` asks the resident HyperSnip to take a snip; a plain start (or `--settings`) asks it to show its settings; `--resident`
