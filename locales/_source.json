@@ -294,6 +294,24 @@
   "en": "After a snip"
  },
  {
+  "id": "87a2b19e",
+  "key": "Drawing tools after a region: on",
+  "tr": "Drawing tools after a region: on",
+  "en": "Drawing tools after a region: on"
+ },
+ {
+  "id": "0c6a7d5f",
+  "key": "Drawing tools after a region: off. A region is copied as soon as it is drawn",
+  "tr": "Drawing tools after a region: off. A region is copied as soon as it is drawn",
+  "en": "Drawing tools after a region: off. A region is copied as soon as it is drawn"
+ },
+ {
+  "id": "4b058728",
+  "key": "Settings",
+  "tr": "Settings",
+  "en": "Settings"
+ },
+ {
   "id": "8d3b9c3b",
   "key": "A snip that goes wrong always says so",
   "tr": "A snip that goes wrong always says so",

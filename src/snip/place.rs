@@ -310,9 +310,36 @@ pub fn place_small(hwnd: isize, r: Rect) -> bool {
     unsafe { SetWindowPos(hwnd_of(hwnd), Some(HWND_TOPMOST), r.left, r.top, r.width().max(1), r.height().max(1), SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW).is_ok() }
 }
 
+/// `r` made `width` wide about the same middle.
+pub fn refit(r: Rect, width: i32) -> Rect {
+    let left = r.left + (r.width() - width) / 2;
+    Rect { left, top: r.top, right: left + width, bottom: r.bottom }
+}
+
+/// Gives a small window of ours another width (device px), about the same middle: the toolbar, once it knows how wide its parts are.
+pub fn refit_width(hwnd: isize, width: i32) -> bool {
+    if !is_ours(hwnd) || width <= 0 {
+        return false;
+    }
+    let mut r = windows::Win32::Foundation::RECT::default();
+    if unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd_of(hwnd), &mut r) }.is_err() {
+        return false;
+    }
+    let n = refit(Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, width);
+    unsafe { SetWindowPos(hwnd_of(hwnd), None, n.left, n.top, n.width(), n.height(), SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER).is_ok() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refit_keeps_the_middle() {
+        let r = refit(Rect { left: 100, top: 20, right: 600, bottom: 72 }, 480);
+        assert_eq!((r.left, r.right, r.top, r.bottom), (110, 590, 20, 72));
+        let r = refit(Rect { left: 100, top: 20, right: 600, bottom: 72 }, 520);
+        assert_eq!((r.left, r.width()), (90, 520));
+    }
 
     #[test]
     fn a_window_with_an_invisible_frame_is_placed_by_its_client_area() {

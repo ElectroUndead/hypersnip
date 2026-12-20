@@ -197,6 +197,7 @@ pub fn start_after(wait: Duration, cx: &mut App) {
 /// Starts a snip: the screen is captured on a thread, then the overlay opens. An overlay that is already up is closed and the snip
 /// begins again; nothing is done while a picture is being taken or a copy is being made.
 pub fn start(cx: &mut App) {
+    crate::settings::reload(cx);
     let had_session = close_session(cx).is_some();
     if busy_for_start(cx) {
         log::info!("snip: one is already going on");
@@ -342,7 +343,7 @@ fn begin(captured: Captured, cx: &mut App) {
     // the sources are held by the state and the views; this local copy is not needed any more
     drop(sources);
 
-    let bar = plan::toolbar_rect(&monitors[on]);
+    let bar = plan::toolbar_rect(&monitors[on], plan::toolbar_width(toolbar::labels_width(cx)));
     let (bx, by, bw, bh) = crate::win::monitors::logical_bounds(bar, monitors[on].scale);
     let toolbar_hwnd_and_handle = {
         let opts = hidden_popup(bx, by, bw, bh, display_of(&monitors[on], &infos, cx), WindowBackgroundAppearance::Transparent);
@@ -468,7 +469,10 @@ fn begin(captured: Captured, cx: &mut App) {
             crate::snip::place::prepare_small(hwnd);
             crate::snip::place::place_small(hwnd, bar);
             cx.update(|cx| {
-                let _ = h.update(cx, |v, _, cx| v.start_glass(cx));
+                let _ = h.update(cx, |v, window, cx| {
+                    v.fit(window, cx);
+                    v.start_glass(cx)
+                });
             });
         }
     })
@@ -850,6 +854,38 @@ pub fn cancel(cx: &mut App) {
     }
 }
 
+/// The toolbar's settings button: the snip goes and hypersnip's settings window comes. A new start of the program does it: it shows
+/// the settings in the hypersnip that holds the hotkey (the single-instance pipe passes it on), or in a process of its own when this
+/// one is a `--snip` that ends with the snip. The language and theme this process was given go with it.
+pub(crate) fn open_settings(cx: &mut App) {
+    cancel(cx);
+    let args = carried_args(std::env::args().skip(1));
+    let Ok(exe) = std::env::current_exe() else { return };
+    std::thread::spawn(move || {
+        if let Err(e) = std::process::Command::new(&exe).args(&args).spawn() {
+            log::warn!("snip: the settings could not be opened: {e}");
+        }
+    });
+}
+
+/// `--lang` and `--theme` with their values, out of this process's arguments (the rest is not for a settings start).
+fn carried_args(args: impl Iterator<Item = String>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut it = args.peekable();
+    while let Some(a) = it.next() {
+        let name = a.split('=').next().unwrap_or_default();
+        if name == "--lang" || name == "--theme" {
+            if a.contains('=') {
+                out.push(a);
+            } else if let Some(v) = it.next_if(|v| !v.starts_with("--")) {
+                out.push(a);
+                out.push(v);
+            }
+        }
+    }
+    out
+}
+
 /// The typeface the snip's windows write in: the one rustyfiles' look chose (applied to the component theme).
 pub(crate) fn ui_font(cx: &App) -> gpui::SharedString {
     gpui_kit::component::theme::Theme::global(cx).font_family.clone()
@@ -1023,7 +1059,14 @@ fn close_notice(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     // (explicit names: a glob would bring in the toolkit's `test` attribute)
-    use super::{WindowBackgroundAppearance, hidden_popup};
+    use super::{WindowBackgroundAppearance, carried_args, hidden_popup};
+
+    #[test]
+    fn the_settings_start_takes_only_the_language_and_the_theme() {
+        let a = |v: &[&str]| carried_args(v.iter().map(|s| s.to_string()));
+        assert_eq!(a(&["--snip", "--lang", "tr", "--theme=black", "--delay", "5"]), ["--lang", "tr", "--theme=black"]);
+        assert!(a(&["--snip", "--lang", "--resident"]).is_empty(), "a missing value takes nothing");
+    }
 
     #[test]
     fn the_overlay_windows_are_made_hidden_and_never_take_the_focus() {

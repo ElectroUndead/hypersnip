@@ -79,6 +79,15 @@ pub fn instant() -> &'static str {
 pub fn instant_hint() -> &'static str {
     t!("Skips the drawing tools: the snip goes straight to the clipboard")
 }
+pub fn tools_on() -> &'static str {
+    t!("Drawing tools after a region: on")
+}
+pub fn tools_off() -> &'static str {
+    t!("Drawing tools after a region: off. A region is copied as soon as it is drawn")
+}
+pub fn open_settings() -> &'static str {
+    t!("Settings")
+}
 pub fn after_snip() -> &'static str {
     t!("After a snip")
 }

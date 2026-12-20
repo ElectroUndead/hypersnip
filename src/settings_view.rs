@@ -39,6 +39,7 @@ const DELAYS: [u32; 3] = [3, 5, 10];
 pub fn open(cx: &mut App) {
     // (a process that was about to end because the window had closed is wanted again)
     crate::shot::end_when_idle(false, cx);
+    settings::reload(cx);
     if let Some(w) = cx.try_global::<SettingsWindow>().map(|w| w.0)
         && w.update(cx, |_, window, _| window.activate_window()).is_ok()
     {

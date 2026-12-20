@@ -5,13 +5,16 @@
 //! It never takes the foreground (see `mod.rs`): a click on a button is a click, and nothing changes hands.
 //!
 //! The look follows inalterm's controls: the logo, then the modes as one segmented track whose chosen part is outlined and written in
-//! the accent (a tint, not a block of colour), then the close button. Hover and press tint every part, so a press always shows.
+//! the accent (a tint, not a block of colour), then the drawing-tools switch, the settings button and the close button. The window is
+//! as wide as these (`plan::toolbar_width`, from the labels measured in its font), so nothing is left over. Hover and press tint every part, so a press always shows.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use super::State;
@@ -34,17 +37,28 @@ const LOGO: &[u8] = include_bytes!("../../assets/hypersnip-mark.png");
 pub struct ToolbarView {
     state: Entity<State>,
     logo: Arc<Image>,
+    /// How wide the bar's parts came out in the last frame, logical px (0 before the first one).
+    content: Rc<Cell<f32>>,
+    /// The window was made as wide as its parts.
+    fitted: bool,
     hwnd: isize,
     popup: PopupGlass,
     _watch: Option<Task<()>>,
     _sub: Subscription,
 }
 
+/// The labels' width together, logical px, in the font and weight the bar writes them in.
+pub fn labels_width(cx: &App) -> f32 {
+    let ts = cx.text_system();
+    let id = ts.resolve_font(&Font { weight: FontWeight::MEDIUM, ..font(super::ui_font(cx)) });
+    modes().iter().flat_map(|(.., label, _)| label.chars()).map(|ch| ts.advance(id, px(13.), ch).map(|a| f32::from(a.width)).unwrap_or(7.5)).sum()
+}
+
 impl ToolbarView {
     pub fn new(state: Entity<State>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let sub = cx.observe(&state, |_, _, cx| cx.notify());
         let hwnd = super::hwnd_of(window);
-        ToolbarView { state, logo: Arc::new(Image::from_bytes(ImageFormat::PNG, LOGO.to_vec())), hwnd, popup: PopupGlass::none(), _watch: None, _sub: sub }
+        ToolbarView { state, logo: Arc::new(Image::from_bytes(ImageFormat::PNG, LOGO.to_vec())), content: Rc::new(Cell::new(0.0)), fitted: false, hwnd, popup: PopupGlass::none(), _watch: None, _sub: sub }
     }
 
     /// The window has its place and is shown: the glass goes behind it. A window that cannot get glass keeps the plain fill.
@@ -54,6 +68,21 @@ impl ToolbarView {
         }
         self.popup = PopupGlass::start(self.hwnd, &crate::look::current(cx));
         self._watch = Some(bar::watch(cx, |t: &mut ToolbarView| &mut t.popup));
+    }
+
+    /// The window has its place: it is made exactly as wide as the parts drawn in it (the width it was opened with is worked out from
+    /// the labels before anything is drawn, and the font can differ from that by a few pixels). Until a frame has measured them, the
+    /// next frame tries again.
+    pub fn fit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.fitted {
+            return;
+        }
+        let w = self.content.get();
+        if w > 0.0 {
+            self.fitted = crate::snip::place::refit_width(self.hwnd, (w * window.scale_factor()).ceil() as i32);
+        } else {
+            cx.on_next_frame(window, |this, window, cx| this.fit(window, cx));
+        }
     }
 
     /// The window is going.
@@ -72,6 +101,7 @@ impl ToolbarView {
 
 impl Render for ToolbarView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = self.content.clone();
         let (look, surface) = bar::look_of(cx);
         let c = Colors::of(&look);
         let fill = self.popup.fill(&look, surface);
@@ -108,29 +138,56 @@ impl Render for ToolbarView {
                     .on_click(cx.listener(move |this, _, _, cx| this.set_mode(mode, cx))),
             );
         }
-        h_flex()
-            .id("snip-toolbar")
-            .size_full()
-            .font_family(super::ui_font(cx))
-            .bg(fill)
+        let tools = !cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.instant);
+        let button = |id: &'static str| {
+            h_flex()
+                .id(id)
+                .size(px(36.))
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .rounded(px(8.))
+                .border_1()
+                .cursor_pointer()
+        };
+        let parts = h_flex()
+            .relative()
+            .h_full()
+            .flex_shrink_0()
             .pl(px(10.))
             .pr(px(7.))
-            .gap(px(8.))
+            .gap(px(6.))
             .items_center()
             .text_color(c.text)
             .text_size(px(13.))
             .child(img(self.logo.clone()).size(px(24.)).flex_shrink_0())
             .child(track)
-            .child(div().flex_1())
+            .child(div().w(px(1.)).h(px(22.)).mx(px(4.)).flex_shrink_0().bg(c.separator))
             .child(
-                h_flex()
-                    .id("snip-close")
-                    .size(px(36.))
-                    .flex_shrink_0()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(8.))
-                    .cursor_pointer()
+                // the drawing tools after a region, on or off (the setting "Copy as soon as a region is drawn", turned around)
+                button("snip-tools")
+                    .when(tools, move |d| d.bg(tint(0.16)).border_color(tint(0.85)).text_color(accent).hover(move |s| s.bg(tint(0.22))).active(move |s| s.bg(tint(0.30))))
+                    .when(!tools, move |d| d.border_color(transparent_black()).text_color(c.secondary).hover(move |s| s.bg(hover).text_color(c.text)).active(move |s| s.bg(pressed)))
+                    .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(if tools { text::tools_on() } else { text::tools_off() }).build(w, cx))
+                    .child(Icon::new(if tools { IconName::PenTool } else { IconName::PenOff }).size(px(16.)))
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        crate::settings::update(cx, |s| s.instant = !s.instant);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                button("snip-settings")
+                    .border_color(transparent_black())
+                    .text_color(c.secondary)
+                    .hover(move |s| s.bg(hover).text_color(c.text))
+                    .active(move |s| s.bg(pressed))
+                    .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(text::open_settings()).build(w, cx))
+                    .child(Icon::new(IconName::Settings).size(px(16.)))
+                    .on_click(cx.listener(|_, _, _, cx| cx.defer(super::open_settings))),
+            )
+            .child(
+                button("snip-close")
+                    .border_color(transparent_black())
                     .text_color(c.secondary)
                     .hover(move |s| s.bg(hover).text_color(c.text))
                     .active(move |s| s.bg(pressed))
@@ -138,6 +195,9 @@ impl Render for ToolbarView {
                     .child(Icon::new(IconName::X).size(px(16.)))
                     .on_click(cx.listener(|_, _, _, cx| cx.defer(super::cancel))),
             )
+            // (the parts' own width, for `fit`)
+            .child(canvas(move |b, _, _| content.set(f32::from(b.size.width)), |_, _, _, _| {}).absolute().size_full());
+        h_flex().id("snip-toolbar").size_full().font_family(super::ui_font(cx)).bg(fill).text_color(c.text).text_size(px(13.)).child(parts)
     }
 }
 

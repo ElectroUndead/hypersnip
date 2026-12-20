@@ -9,9 +9,18 @@ use crate::rect::Rect;
 use crate::snip::clip::Written;
 use crate::snip::geom::Monitor;
 
-/// The toolbar's size, logical px.
-pub const TOOLBAR_W: f32 = 420.0;
+/// The toolbar's height, logical px. Its width is [`toolbar_width`]: what its parts take, with no room left over.
 pub const TOOLBAR_H: f32 = 52.0;
+/// The toolbar without its three labels, logical px, as `toolbar.rs` lays it out: 10 in front, the logo 24, then six gaps of 6 between
+/// the logo, the track, the line, the tools button, the settings button and the close button (36 each), the line 1 with 4 on each side,
+/// 7 at the end; the track 1 + 3 inside its border on each side, 2 between the modes, and each mode 12 + 16 (icon) + 7 + 12 around its
+/// label.
+pub const TOOLBAR_FIXED: f32 = 10.0 + 24.0 + 6.0 * 5.0 + 9.0 + 3.0 * 36.0 + 7.0 + (2.0 * 4.0 + 2.0 * 2.0) + 3.0 * (12.0 + 16.0 + 7.0 + 12.0);
+
+/// The toolbar's width for labels that are `labels` logical px wide together (measured in the toolbar's font).
+pub fn toolbar_width(labels: f32) -> f32 {
+    TOOLBAR_FIXED + labels.max(0.0).ceil() + 2.0
+}
 /// The gap between the top of the monitor and the toolbar, logical px.
 pub const TOOLBAR_TOP: f32 = 20.0;
 
@@ -39,10 +48,10 @@ fn centred(across: &Rect, y: i32, w: f32, h: f32, scale: f32) -> Rect {
     Rect::new(left, y, left + dw, y + dh)
 }
 
-/// The toolbar: centred at the top of the monitor.
-pub fn toolbar_rect(m: &Monitor) -> Rect {
+/// The toolbar, `width` logical px wide: centred at the top of the monitor.
+pub fn toolbar_rect(m: &Monitor, width: f32) -> Rect {
     let s = scale_of(m);
-    centred(&m.rect, m.rect.top + (TOOLBAR_TOP * s).round() as i32, TOOLBAR_W, TOOLBAR_H, s)
+    centred(&m.rect, m.rect.top + (TOOLBAR_TOP * s).round() as i32, width, TOOLBAR_H, s)
 }
 
 /// The notice: centred above the bottom of the monitor's work area. A work area that is missing or empty falls back to the monitor.
@@ -307,12 +316,12 @@ mod tests {
 
     #[test]
     fn the_toolbar_is_centred_at_the_top_in_device_pixels() {
-        let r = toolbar_rect(&mon(0, 0, 1920, 1080, 1.0));
+        let r = toolbar_rect(&mon(0, 0, 1920, 1080, 1.0), 420.0);
         assert_eq!((r.width(), r.height()), (420, 52));
         assert_eq!(r.left, (1920 - 420) / 2);
         assert_eq!(r.top, 20);
         // 150 %: everything is 1.5 times larger in device pixels, and the gap too
-        let r = toolbar_rect(&mon(-2560, -400, 0, 1040, 1.5));
+        let r = toolbar_rect(&mon(-2560, -400, 0, 1040, 1.5), 420.0);
         assert_eq!((r.width(), r.height()), (630, 78));
         assert_eq!(r.top, -400 + 30);
         assert_eq!(r.left, -2560 + (2560 - 630) / 2);
@@ -338,8 +347,16 @@ mod tests {
 
     #[test]
     fn a_nonsense_scale_is_one() {
-        let r = toolbar_rect(&mon(0, 0, 1000, 500, 0.0));
+        let r = toolbar_rect(&mon(0, 0, 1000, 500, 0.0), 420.0);
         assert_eq!(r.width(), 420);
+    }
+
+    #[test]
+    fn the_toolbar_is_as_wide_as_its_parts() {
+        assert_eq!(toolbar_width(0.0), TOOLBAR_FIXED + 2.0);
+        assert_eq!(toolbar_width(130.2), TOOLBAR_FIXED + 131.0 + 2.0, "a part pixel is a whole one");
+        // longer labels (another language) widen it by just as much
+        assert_eq!(toolbar_width(200.0) - toolbar_width(130.0), 70.0);
     }
 
     #[test]

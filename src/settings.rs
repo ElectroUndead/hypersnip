@@ -194,6 +194,35 @@ pub fn load() -> Settings {
     }
 }
 
+/// Changes the settings in memory and writes them on a worker thread (the snip's toolbar does; the settings window waits a moment
+/// first, for typing).
+pub fn update(cx: &mut gpui_kit::App, f: impl FnOnce(&mut Settings)) {
+    gpui_kit::BorrowAppContext::update_global::<Settings, _>(cx, |s, _| f(s));
+    let s = cx.global::<Settings>().clone();
+    cx.background_executor()
+        .spawn(async move {
+            if let Err(e) = save(&s) {
+                log::warn!("the settings could not be written: {e}");
+            }
+        })
+        .detach();
+}
+
+/// Reads the file again on a worker thread and takes what it says, when it differs: another program may have written it (rustyfiles'
+/// add-on page has a switch for `instant`).
+pub fn reload(cx: &mut gpui_kit::App) {
+    cx.spawn(async move |cx| {
+        let read = cx.background_executor().spawn(async { load() }).await;
+        cx.update(|cx| {
+            if cx.try_global::<Settings>() != Some(&read) {
+                cx.set_global(read);
+                cx.refresh_windows();
+            }
+        });
+    })
+    .detach();
+}
+
 /// Writes the file through a temporary one, so a crash in the middle leaves the old settings.
 pub fn save(s: &Settings) -> std::io::Result<()> {
     let Some(path) = file() else { return Err(std::io::Error::other("no settings folder")) };
