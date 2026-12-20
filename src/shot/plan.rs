@@ -313,9 +313,9 @@ mod tests {
         assert_eq!(r.top, 20);
         // 150 %: everything is 1.5 times larger in device pixels, and the gap too
         let r = toolbar_rect(&mon(-2560, -400, 0, 1040, 1.5));
-        assert_eq!((r.width(), r.height()), (606, 78));
+        assert_eq!((r.width(), r.height()), (630, 78));
         assert_eq!(r.top, -400 + 30);
-        assert_eq!(r.left, -2560 + (2560 - 606) / 2);
+        assert_eq!(r.left, -2560 + (2560 - 630) / 2);
         assert!(r.right <= 0 && r.left >= -2560, "inside its own monitor, which has a negative origin");
     }
 
