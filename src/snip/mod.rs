@@ -12,6 +12,7 @@
 //! | `clip.rs` | the order of clipboard calls over a small trait | a fake that records; the real clipboard is never touched by a test |
 //! | `capture.rs` | `BitBlt` of every monitor (and the window list), why GDI | the pure window filter; the capture itself by a run |
 //! | `keys.rs` | Escape, Tab and F, and while annotating the tool, text and edit keys, taken away from the program under the overlay (a hook for those keys, only while the overlay is up) | the pure state machine and the decision |
+//! | `kept.rs` | the copies a Windows notification opens again, and the `hypersnip:snip/<id>` address it opens | a folder of the test's own; the address parser |
 //! | `place.rs` | turns a toolkit window into a topmost cover of one monitor and holds its rectangle | the pure guard; the placing by a run |
 //!
 //! WHAT RUNS WHEN. Nothing exists until a snip is asked for: no thread, no hook of its own, no window, no memory. A snip costs one
@@ -24,6 +25,7 @@ pub mod encode;
 pub mod frame;
 pub mod geom;
 pub mod keys;
+pub mod kept;
 pub mod model;
 pub mod place;
 pub mod save;

@@ -15,6 +15,9 @@ are planned. Screen recording is planned as a separate add-on. Please report wha
   `--snip --delay 5` waits five seconds first; the Settings window has buttons for 3, 5 and 10.
 * Region, window under the pointer (snapping, Tab turns it off), whole screen (F), over every monitor; copy to the clipboard,
   save to a folder as PNG, JPEG or WebP.
+* After a snip: hypersnip's own notice, a Windows notification, or nothing (Settings). A click on the Windows notification opens
+  the snip again with the drawing tools (`hypersnip.exe --open hypersnip:snip/<id>`, registered under
+  `HKCU\Software\Classes\hypersnip`). The last 20 snips are kept for that in `%TEMP%\HyperSnip\snips`.
 
 * Annotate before copying: after a region (or window, or screen) is chosen it stays editable (handles, drag to move) and a bar
   appears beside it: select, arrow, line, rectangle, ellipse, text, pencil, marker, numbered marker, censor (pixelate / blur / solid),

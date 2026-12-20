@@ -41,7 +41,9 @@ fn main() {
     let theme = args.theme.as_deref().map(look::rf_settings::ThemePref::from_setting);
     // `--snip` asks the resident HyperSnip to take a snip; a plain start (or `--settings`) asks it to show its settings; `--resident`
     // (the sign-in start) asks it for nothing. With none resident, a snip is taken by this process alone, which ends after it.
-    let signal = if args.snip {
+    let signal = if let Some(id) = args.open {
+        Signal::Open(id)
+    } else if args.snip {
         Signal::Snip
     } else if args.resident {
         Signal::Nothing
@@ -53,7 +55,7 @@ fn main() {
         Claim::First(rx) => Some(rx),
         Claim::Alone => None,
     };
-    let resident = !args.snip;
+    let resident = !args.snip && args.open.is_none();
     let delay = Duration::from_secs(u64::from(args.delay));
 
     // No window is the normal state of this program (the resident one has none; a snip's overlay closes before its notice opens): on
@@ -67,6 +69,7 @@ fn main() {
                 while let Some(signal) = signals.next().await {
                     cx.update(|cx| match signal {
                         Signal::Snip => shot::start(cx),
+                        Signal::Open(id) => shot::revisit(id, cx),
                         Signal::Show if resident => settings_view::open(cx),
                         Signal::Show | Signal::Nothing => {}
                     });
@@ -75,7 +78,10 @@ fn main() {
             .detach();
         }
         if !resident {
-            shot::run_standalone(delay, cx);
+            match args.open {
+                Some(id) => shot::run_standalone_open(id, cx),
+                None => shot::run_standalone(delay, cx),
+            }
             return;
         }
         // (a plain start shows the settings; the sign-in start shows nothing)

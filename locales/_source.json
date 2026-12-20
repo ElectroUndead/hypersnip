@@ -234,6 +234,18 @@
   "en": "The snip could not be taken"
  },
  {
+  "id": "746b9bb7",
+  "key": "Click to draw on it or save it",
+  "tr": "Click to draw on it or save it",
+  "en": "Click to draw on it or save it"
+ },
+ {
+  "id": "cbe49e98",
+  "key": "That snip is no longer kept",
+  "tr": "That snip is no longer kept",
+  "en": "That snip is no longer kept"
+ },
+ {
   "id": "bd79b37d",
   "key": "Saving…",
   "tr": "Saving…",

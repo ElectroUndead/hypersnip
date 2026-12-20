@@ -41,18 +41,25 @@ pub enum Signal {
     /// `--resident` (the sign-in start): nothing to do. It is sent only so that a start which finds one running ends quietly instead of
     /// popping the settings window up at every sign-in.
     Nothing,
+    /// `--open hypersnip:snip/<id>` (a click on the Windows notification): open that kept snip again.
+    Open(u64),
 }
 
 impl Signal {
-    fn bytes(self) -> &'static [u8] {
+    fn bytes(self) -> Vec<u8> {
         match self {
-            Signal::Show => b"show",
-            Signal::Snip => b"snip",
-            Signal::Nothing => b"none",
+            Signal::Show => b"show".to_vec(),
+            Signal::Snip => b"snip".to_vec(),
+            Signal::Nothing => b"none".to_vec(),
+            Signal::Open(id) => format!("open:{id}").into_bytes(),
         }
     }
 
     fn parse(raw: &[u8]) -> Option<Signal> {
+        if let Some(id) = raw.strip_prefix(b"open:") {
+            let id = std::str::from_utf8(id).ok().filter(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))?;
+            return id.parse().ok().map(Signal::Open);
+        }
         [Signal::Show, Signal::Snip, Signal::Nothing].into_iter().find(|s| s.bytes() == raw)
     }
 }
@@ -159,8 +166,8 @@ fn serve(pipe: OwnedHandle) -> mpsc::UnboundedReceiver<Signal> {
                         return;
                     }
                 }
-                // At most a few bytes: anything longer or different is ignored.
-                let mut buf = [0u8; 16];
+                // At most a few bytes ("open:" and a number at the longest): anything longer or different is ignored.
+                let mut buf = [0u8; 32];
                 let mut file = unsafe { std::fs::File::from_raw_handle(h.0) };
                 let n = file.read(&mut buf).unwrap_or(0);
                 std::mem::forget(file); // the handle stays the pipe's
@@ -192,7 +199,7 @@ fn notify(name: &str, signal: Signal) -> bool {
             let _ = AllowSetForegroundWindow(server);
         }
     }
-    pipe.write_all(signal.bytes()).is_ok()
+    pipe.write_all(&signal.bytes()).is_ok()
 }
 
 /// The current user's SID as text ("S-1-5-21-..."), the same elevated or not.
@@ -256,9 +263,12 @@ mod signal_tests {
 
     #[test]
     fn signals_round_trip_and_unknown_bytes_are_nothing() {
-        for s in [Signal::Show, Signal::Snip] {
-            assert_eq!(Signal::parse(s.bytes()), Some(s));
+        for s in [Signal::Show, Signal::Snip, Signal::Open(1766234567890), Signal::Open(u64::MAX)] {
+            assert_eq!(Signal::parse(&s.bytes()), Some(s));
+            assert!(s.bytes().len() <= 32);
         }
+        assert_eq!(Signal::parse(b"open:"), None);
+        assert_eq!(Signal::parse(b"open:-1"), None);
         assert_eq!(Signal::parse(b"quit"), None);
         assert_eq!(Signal::parse(b""), None);
     }

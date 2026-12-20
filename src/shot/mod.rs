@@ -7,6 +7,7 @@
 //! * the global hotkey of the settings, held by the resident process (it has no tray icon), and the delay buttons of the settings window;
 //! * `hypersnip.exe --snip`: asks the resident one over the single-instance pipe (`win::single`); when none runs, a process of its own
 //!   does one snip and ends when it is over ([`run_standalone`]). rustyfiles' Win+Shift+S starts it this way.
+//! * a click on the Windows notification: `hypersnip.exe --open hypersnip:snip/<id>` opens that snip again ([`revisit`]), the same way.
 //!
 //! WHAT RUNS WHEN. Nothing exists until a snip is asked for: no thread, no hook, no window, no memory. A snip is: one thread takes the
 //! picture of every monitor (`BitBlt`, tens of milliseconds) and ends; the pictures live inside the textures the overlays draw (once:
@@ -156,6 +157,14 @@ fn work_end(cx: &mut App) {
     ended(cx);
 }
 
+/// `--open hypersnip:snip/<id>` with no resident HyperSnip (a click on an old Windows notification): the process is only the
+/// snip opened again, and ends after it.
+pub fn run_standalone_open(id: u64, cx: &mut App) {
+    STANDALONE.store(true, Ordering::Relaxed);
+    revisit(id, cx);
+    ended(cx);
+}
+
 /// `--snip` with no resident HyperSnip: the process is only this. Called once the application runs.
 pub fn run_standalone(delay: Duration, cx: &mut App) {
     STANDALONE.store(true, Ordering::Relaxed);
@@ -197,6 +206,18 @@ pub fn start_after(wait: Duration, cx: &mut App) {
 /// Starts a snip: the screen is captured on a thread, then the overlay opens. An overlay that is already up is closed and the snip
 /// begins again; nothing is done while a picture is being taken or a copy is being made.
 pub fn start(cx: &mut App) {
+    start_with(None, cx);
+}
+
+/// A click on the Windows notification (`--open hypersnip:snip/<id>`): the kept snip `id` comes back for drawing and saving, as
+/// Snipping Tool's notification opens its editor (asked for on Discord, 2026-12-20). The screen is captured as for a snip, the
+/// picture is laid in the middle of the monitor under the pointer, and that rectangle is chosen with the drawing tools open (whatever
+/// the setting that copies at once says). A smaller region of it can still be drawn, and Copy, Save and Enter work as after a snip.
+pub fn revisit(id: u64, cx: &mut App) {
+    start_with(Some(id), cx);
+}
+
+fn start_with(revisit: Option<u64>, cx: &mut App) {
     crate::settings::reload(cx);
     let had_session = close_session(cx).is_some();
     if busy_for_start(cx) {
@@ -212,7 +233,11 @@ pub fn start(cx: &mut App) {
         if settle {
             std::thread::sleep(Duration::from_millis(90));
         }
-        let _ = tx.send(crate::snip::capture::capture_all());
+        let captured = crate::snip::capture::capture_all();
+        let _ = tx.send(match revisit {
+            None => captured.map(|c| (c, None)).map_err(Gone::No),
+            Some(id) => captured.map_err(Gone::No).and_then(|c| lay_kept(c, id)),
+        });
     });
     if let Err(e) = spawned {
         CAPTURING.store(false, Ordering::Relaxed);
@@ -229,11 +254,81 @@ pub fn start(cx: &mut App) {
         cx.update(|cx| {
             CAPTURING.store(false, Ordering::Relaxed);
             match res {
-                Some(Ok(Ok(captured))) => begin(captured, cx),
-                Some(Ok(Err(e))) => fail(&format!("the screen could not be captured: {e}"), &[], cx),
+                Some(Ok(Ok((captured, chosen)))) => begin(captured, chosen, cx),
+                Some(Ok(Err(Gone::No(e)))) => fail(&format!("the screen could not be captured: {e}"), &[], cx),
+                Some(Ok(Err(Gone::Kept(e)))) => tell_gone(&e, cx),
                 Some(Err(_)) => fail("the capture thread ended without a picture", &[], cx),
                 None => fail("the capture did not finish in time", &[], cx),
             }
+        });
+    })
+    .detach();
+}
+
+/// Why a snip (or a kept one opened again) did not get as far as the overlay.
+enum Gone {
+    /// The screen could not be captured.
+    No(String),
+    /// The kept snip is not there any more (or could not be read).
+    Kept(String),
+}
+
+/// Lays the kept snip `id` into the capture of the monitor under the pointer, in the middle (made smaller only when it is larger
+/// than the monitor), and gives the rectangle it covers. The window list is dropped: the windows under the picture are not there to
+/// snap to. Runs on the capture thread.
+fn lay_kept(mut c: Captured, id: u64) -> Result<(Captured, Option<Rect>), Gone> {
+    let path = crate::snip::kept::find(id).ok_or_else(|| Gone::Kept(format!("snip {id} is no longer kept")))?;
+    let picture = image::ImageReader::open(&path)
+        .and_then(|r| r.with_guessed_format())
+        .map_err(|e| Gone::Kept(format!("{}: {e}", path.display())))?
+        .decode()
+        .map_err(|e| Gone::Kept(format!("{}: {e}", path.display())))?
+        .into_rgba8();
+    let on = plan::toolbar_monitor(crate::snip::place::cursor(), &c.monitors);
+    let Some((rect, frame)) = c.shot.parts.get_mut(on) else { return Err(Gone::No("no monitor to show the snip on".into())) };
+    let (fw, fh) = (frame.width, frame.height);
+    let picture = if picture.width() > fw || picture.height() > fh {
+        let k = (fw as f32 / picture.width() as f32).min(fh as f32 / picture.height() as f32);
+        let (w, h) = (((picture.width() as f32 * k) as u32).max(1), ((picture.height() as f32 * k) as u32).max(1));
+        image::imageops::resize(&picture, w, h, image::imageops::FilterType::Triangle)
+    } else {
+        picture
+    };
+    let (pw, ph) = picture.dimensions();
+    let (ox, oy) = ((fw - pw) / 2, (fh - ph) / 2);
+    for (y, row) in picture.rows().enumerate() {
+        let start = ((oy as usize + y) * fw as usize + ox as usize) * 4;
+        for (x, px) in row.enumerate() {
+            let [r, g, b, a] = px.0;
+            let d = &mut frame.bgra[start + x * 4..start + x * 4 + 4];
+            // (a snip is opaque; a picture with see-through parts lies over the screen)
+            let mix = |over: u8, under: u8| ((over as u32 * a as u32 + under as u32 * (255 - a as u32)) / 255) as u8;
+            d.copy_from_slice(&[mix(b, d[0]), mix(g, d[1]), mix(r, d[2]), 255]);
+        }
+    }
+    let chosen = Rect::new(rect.left + ox as i32, rect.top + oy as i32, rect.left + (ox + pw) as i32, rect.top + (oy + ph) as i32);
+    c.windows.clear();
+    Ok((c, Some(chosen)))
+}
+
+/// A click on a Windows notification whose snip is gone: a notification says so (the user is looking there), the notice when Windows
+/// does not show it.
+fn tell_gone(why: &str, cx: &mut App) {
+    log::warn!("snip: {why}");
+    work_begin();
+    let (tx, rx) = futures::channel::oneshot::channel();
+    let spawned = std::thread::Builder::new().name("hypersnip-toast".into()).spawn(move || {
+        let _ = tx.send(crate::win::toast::show(crate::text::no_longer_kept(), &[], None, None));
+    });
+    if spawned.is_err() {
+        WORKING.fetch_sub(1, Ordering::Relaxed);
+        return fail("the kept snip is gone, and no thread could say so", &[], cx);
+    }
+    cx.spawn(async move |cx| {
+        let shown = matches!(rx.await, Ok(Ok(())));
+        cx.update(|cx| {
+            WORKING.fetch_sub(1, Ordering::Relaxed);
+            if shown { ended(cx) } else { fail("the kept snip is gone", &[], cx) }
         });
     })
     .detach();
@@ -297,7 +392,9 @@ fn hidden_popup(x: f32, y: f32, w: f32, h: f32, display: Option<DisplayId>, back
     }
 }
 
-fn begin(captured: Captured, cx: &mut App) {
+/// The overlay over the captured screen. `chosen`: a region chosen already (a kept snip opened again): it opens with the drawing
+/// tools, and the mode toolbar is not made.
+fn begin(captured: Captured, chosen: Option<Rect>, cx: &mut App) {
     let Captured { shot, monitors, windows, took } = captured;
     log::info!("snip: {} monitor(s) captured in {} ms, {} window(s) listed", monitors.len(), took.as_millis(), windows.len());
     let mut sources = Vec::with_capacity(shot.parts.len());
@@ -345,7 +442,9 @@ fn begin(captured: Captured, cx: &mut App) {
 
     let bar = plan::toolbar_rect(&monitors[on], plan::toolbar_width(toolbar::labels_width(cx)));
     let (bx, by, bw, bh) = crate::win::monitors::logical_bounds(bar, monitors[on].scale);
-    let toolbar_hwnd_and_handle = {
+    let toolbar_hwnd_and_handle = if chosen.is_some() {
+        None
+    } else {
         let opts = hidden_popup(bx, by, bw, bh, display_of(&monitors[on], &infos, cx), WindowBackgroundAppearance::Transparent);
         let st = state.clone();
         match cx.open_window_sync(opts, move |window, cx| cx.new(|cx| ToolbarView::new(st, window, cx))) {
@@ -475,6 +574,9 @@ fn begin(captured: Captured, cx: &mut App) {
                 });
             });
         }
+        if let Some(region) = chosen {
+            cx.update(|cx| select_with(region, true, cx));
+        }
     })
     .detach();
 }
@@ -547,12 +649,17 @@ fn full_screen(cx: &mut App) -> bool {
 /// A region was chosen (a drag, a window, a monitor): the snip goes on as an annotation session. The mode toolbar is replaced by the
 /// annotation bar, the keys begin to be taken (see `annot/mod.rs`), and the overlay keeps the region with its handles.
 pub(crate) fn select(region: Rect, cx: &mut App) {
+    select_with(region, false, cx);
+}
+
+/// `tools`: the drawing tools open whatever the setting says (a kept snip opened again is opened to be drawn on).
+fn select_with(region: Rect, tools: bool, cx: &mut App) {
     let Some(state) = cx.try_global::<Session>().map(|s| s.state.clone()) else { return };
     if state.read(cx).annot.is_some() {
         return;
     }
     // (the setting that copies at once, as Snipping Tool does: asked for on Discord, 2026-12-19)
-    if cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.instant) {
+    if !tools && cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.instant) {
         take(region, cx);
         return;
     }
@@ -989,23 +1096,22 @@ fn after_snip(made: finish::Made, on: usize, monitors: Vec<Monitor>, cx: &mut Ap
     }
 }
 
-/// The Windows notification for `made`: the notice's two lines, and the picture when there is a PNG or JPEG of it (the saved file,
-/// else a copy in the temporary folder that the next snip overwrites). Blocking.
+/// The Windows notification for `made`: the notice's two lines, the picture when there is a PNG or JPEG of it, and a click that
+/// opens the snip again (a copy kept for it, `snip::kept`). Blocking.
 fn toast_for(made: &finish::Made) -> Result<(), String> {
     let o = &made.outcome;
     let title = notice::headline_text(plan::headline(o));
     let line = notice::subtitle(o, false);
-    let pictured = |ext: &str| ext.eq_ignore_ascii_case("png") || ext.eq_ignore_ascii_case("jpg");
-    let image = match (&o.saved, &made.file) {
-        (Some(Ok(path)), _) if path.extension().and_then(|e| e.to_str()).is_some_and(pictured) => Some(path.clone()),
-        (_, Some(f)) if pictured(f.ext) => {
-            let dir = std::env::temp_dir().join("HyperSnip");
-            let path = dir.join(format!("last-snip.{}", f.ext));
-            (std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&path, f.bytes.as_slice()).is_ok()).then_some(path)
-        }
+    let kept = made.file.as_ref().and_then(|f| crate::snip::kept::keep(f.bytes.as_slice(), f.ext));
+    let pictured = |p: &std::path::Path| p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("png") || e.eq_ignore_ascii_case("jpg"));
+    let image = match (&o.saved, &kept) {
+        (Some(Ok(path)), _) if pictured(path) => Some(path.clone()),
+        (_, Some((_, path))) if pictured(path) => Some(path.clone()),
         _ => None,
     };
-    crate::win::toast::show(title, &line, image.as_deref())
+    let launch = kept.as_ref().map(|(id, _)| crate::snip::kept::uri(*id));
+    let hint = if launch.is_some() { crate::text::click_to_edit() } else { "" };
+    crate::win::toast::show(title, &[&line, hint], image.as_deref(), launch.as_deref())
 }
 
 fn open_notice(made: finish::Made, on: usize, monitors: &[Monitor], cx: &mut App) {

@@ -45,6 +45,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Saved", "Saved"),
     ("Not copied to the clipboard", "Not copied to the clipboard"),
     ("The snip could not be taken", "The snip could not be taken"),
+    ("Click to draw on it or save it", "Click to draw on it or save it"),
+    ("That snip is no longer kept", "That snip is no longer kept"),
     ("Saving…", "Saving…"),
     ("Could not save the file", "Could not save the file"),
     ("Save", "Save"),

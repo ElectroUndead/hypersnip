@@ -43,6 +43,14 @@ pub fn not_copied() -> &'static str {
 pub fn not_taken() -> &'static str {
     t!("The snip could not be taken")
 }
+/// The Windows notification's last line: a click opens the snip again (`snip::kept`).
+pub fn click_to_edit() -> &'static str {
+    t!("Click to draw on it or save it")
+}
+/// A click on an old Windows notification whose snip is no longer kept.
+pub fn no_longer_kept() -> &'static str {
+    t!("That snip is no longer kept")
+}
 pub fn saving() -> &'static str {
     t!("Saving…")
 }
