@@ -1014,6 +1014,10 @@ fn take_items(region: Rect, items: Vec<Item>, autosave: Option<bool>, cx: &mut A
     drop(session);
     let on = plan::notice_monitor(&region, &monitors);
     let mut settings = cx.try_global::<Settings>().cloned().unwrap_or_default();
+    // (as rustyfiles' built-in snip: the sound when the snip is taken, before the copy, which can take a moment)
+    if settings.sound {
+        crate::win::sound::shutter();
+    }
     if let Some(save) = autosave {
         settings.autosave = save;
     }

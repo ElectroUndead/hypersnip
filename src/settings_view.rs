@@ -411,6 +411,12 @@ impl Render for SettingsView {
                         switch("instant", s.instant, &look, cx, |this, cx| this.change(cx, |s| s.instant = !s.instant)),
                     ))
                     .child(row(
+                        text::sound(),
+                        Some(text::sound_hint()),
+                        &look,
+                        switch("sound", s.sound, &look, cx, |this, cx| this.change(cx, |s| s.sound = !s.sound)),
+                    ))
+                    .child(row(
                         text::after_snip(),
                         Some(if s.after_snip == AfterSnip::Windows { text::after_snip_windows_hint() } else { text::after_snip_hint() }),
                         &look,

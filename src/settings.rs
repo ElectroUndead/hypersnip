@@ -98,13 +98,16 @@ pub struct Settings {
     /// Remembered for the settings window; the registry's `Run` value is what really starts it (`win::autostart`).
     pub start_with_windows: bool,
     pub after_snip: AfterSnip,
+    /// The short sound when a snip is taken: rustyfiles' built-in snip played it (on by default), and after rustyfiles hands its
+    /// Win+Shift+S to hypersnip the snip should sound the same (2026-12-20: "the screenshot sound is gone").
+    pub sound: bool,
 }
 
 pub const DEFAULT_QUALITY: u8 = 90;
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { save_dir: String::new(), autosave: false, instant: false, format: Format::Png, quality: DEFAULT_QUALITY, hotkey: String::new(), start_with_windows: false, after_snip: AfterSnip::Notice }
+        Settings { save_dir: String::new(), autosave: false, instant: false, format: Format::Png, quality: DEFAULT_QUALITY, hotkey: String::new(), start_with_windows: false, after_snip: AfterSnip::Notice, sound: true }
     }
 }
 
@@ -141,6 +144,9 @@ impl Settings {
         if let Some(a) = table.get("after_snip").and_then(|v| v.as_str()).and_then(AfterSnip::from_code) {
             s.after_snip = a;
         }
+        if let Some(v) = table.get("sound").and_then(|v| v.as_bool()) {
+            s.sound = v;
+        }
         Ok(s)
     }
 
@@ -154,6 +160,7 @@ impl Settings {
         t.insert("hotkey".into(), self.hotkey.clone().into());
         t.insert("start_with_windows".into(), self.start_with_windows.into());
         t.insert("after_snip".into(), self.after_snip.code().into());
+        t.insert("sound".into(), self.sound.into());
         t.to_string()
     }
 
@@ -246,6 +253,7 @@ mod tests {
     fn the_defaults_do_nothing_beyond_the_clipboard() {
         let s = Settings::default();
         assert!(!s.autosave && !s.instant && !s.start_with_windows);
+        assert!(s.sound, "the snip sound is on until turned off, as in rustyfiles' built-in snip");
         assert!(s.hotkey.is_empty() && s.save_dir.is_empty());
         assert_eq!((s.format, s.quality), (Format::Png, 90));
         assert_eq!(Settings::parse("").unwrap(), s);
@@ -253,7 +261,7 @@ mod tests {
 
     #[test]
     fn it_round_trips() {
-        let s = Settings { save_dir: r"D:\shots".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows };
+        let s = Settings { save_dir: r"D:\shots".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows, sound: false };
         assert_eq!(Settings::parse(&s.to_toml()).unwrap(), s);
     }
 

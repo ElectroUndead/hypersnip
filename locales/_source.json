@@ -294,6 +294,18 @@
   "en": "Save every snip automatically"
  },
  {
+  "id": "0cc7ce35",
+  "key": "Play a sound when a snip is taken",
+  "tr": "Play a sound when a snip is taken",
+  "en": "Play a sound when a snip is taken"
+ },
+ {
+  "id": "f4705df4",
+  "key": "A short, soft sound when the snip is copied",
+  "tr": "A short, soft sound when the snip is copied",
+  "en": "A short, soft sound when the snip is copied"
+ },
+ {
   "id": "74596d72",
   "key": "Copy as soon as a region is drawn",
   "tr": "Copy as soon as a region is drawn",

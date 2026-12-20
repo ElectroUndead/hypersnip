@@ -56,6 +56,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Save folder", "Save folder"),
     ("Empty: the Screenshots folder in Pictures", "Empty: the Screenshots folder in Pictures"),
     ("Save every snip automatically", "Save every snip automatically"),
+    ("Play a sound when a snip is taken", "Play a sound when a snip is taken"),
+    ("A short, soft sound when the snip is copied", "A short, soft sound when the snip is copied"),
     ("Copy as soon as a region is drawn", "Copy as soon as a region is drawn"),
     ("After a snip", "After a snip"),
     ("Drawing tools after a region: on", "Drawing tools after a region: on"),

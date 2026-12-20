@@ -81,6 +81,12 @@ pub fn autosave() -> &'static str {
 pub fn autosave_hint() -> &'static str {
     t!("Off: a snip is only copied to the clipboard, and its notice offers Save")
 }
+pub fn sound() -> &'static str {
+    t!("Play a sound when a snip is taken")
+}
+pub fn sound_hint() -> &'static str {
+    t!("A short, soft sound when the snip is copied")
+}
 pub fn instant() -> &'static str {
     t!("Copy as soon as a region is drawn")
 }
