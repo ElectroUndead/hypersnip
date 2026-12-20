@@ -21,7 +21,7 @@ use crate::text;
 use crate::win::autostart;
 
 pub const WIDTH: f32 = 540.0;
-pub const HEIGHT: f32 = 600.0;
+pub const HEIGHT: f32 = 720.0;
 
 struct SettingsWindow(WindowHandle<SettingsView>);
 
@@ -388,6 +388,9 @@ impl Render for SettingsView {
             .child(TitleBar::new().bg(p.titlebar_bg).border_color(p.divider).child(div().px(px(12.)).font_weight(FontWeight::MEDIUM).child(text::settings_title())))
             .child(
                 v_flex()
+                    // (the rows scroll when the window is kept small or every row is shown: a hotkey, JPEG)
+                    .id("rows")
+                    .overflow_y_scroll()
                     .flex_1()
                     .min_h_0()
                     .p(px(16.))
