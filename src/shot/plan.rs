@@ -173,6 +173,11 @@ pub fn headline(o: &Outcome) -> Headline {
     }
 }
 
+/// Whether the snip went as asked: copied, and saved if it was to be saved. Only such a snip may end without the notice.
+pub fn went_well(o: &Outcome) -> bool {
+    o.size.is_some() && o.copied.is_ok() && !matches!(o.saved, Some(Err(_)))
+}
+
 /// Whether the notice offers `Save`: there is a picture to write and it has not been written (a snip saved without asking is not
 /// offered again).
 pub fn offers_save(o: &Outcome) -> bool {
@@ -412,6 +417,15 @@ mod tests {
         assert_eq!(headline(&outcome(true, false, Some(true), true)), Headline::SavedOnly);
         assert_eq!(headline(&outcome(true, false, None, true)), Headline::NotCopied);
         assert_eq!(headline(&outcome(false, false, None, false)), Headline::Failed);
+    }
+
+    #[test]
+    fn only_a_snip_that_went_as_asked_may_end_without_the_notice() {
+        assert!(went_well(&outcome(true, true, None, true)));
+        assert!(went_well(&outcome(true, true, Some(true), true)));
+        assert!(!went_well(&outcome(true, true, Some(false), true)), "the save failed");
+        assert!(!went_well(&outcome(true, false, Some(true), true)), "the clipboard failed");
+        assert!(!went_well(&outcome(false, false, None, false)), "no picture");
     }
 
     #[test]

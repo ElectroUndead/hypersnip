@@ -288,6 +288,42 @@
   "en": "Copy as soon as a region is drawn"
  },
  {
+  "id": "cfe2cb76",
+  "key": "After a snip",
+  "tr": "After a snip",
+  "en": "After a snip"
+ },
+ {
+  "id": "8d3b9c3b",
+  "key": "A snip that goes wrong always says so",
+  "tr": "A snip that goes wrong always says so",
+  "en": "A snip that goes wrong always says so"
+ },
+ {
+  "id": "9d3dab9a",
+  "key": "A Windows notification has no Save button. A snip that goes wrong always says so",
+  "tr": "A Windows notification has no Save button. A snip that goes wrong always says so",
+  "en": "A Windows notification has no Save button. A snip that goes wrong always says so"
+ },
+ {
+  "id": "cd254a71",
+  "key": "Show the notice",
+  "tr": "Show the notice",
+  "en": "Show the notice"
+ },
+ {
+  "id": "a05bfdf5",
+  "key": "Windows notification",
+  "tr": "Windows notification",
+  "en": "Windows notification"
+ },
+ {
+  "id": "2cea492a",
+  "key": "Nothing",
+  "tr": "Nothing",
+  "en": "Nothing"
+ },
+ {
   "id": "d3d03f12",
   "key": "Skips the drawing tools: the snip goes straight to the clipboard",
   "tr": "Skips the drawing tools: the snip goes straight to the clipboard",

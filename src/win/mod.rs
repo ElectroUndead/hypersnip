@@ -6,4 +6,5 @@ pub mod known;
 pub mod monitors;
 pub mod registry;
 pub mod single;
+pub mod toast;
 pub mod hotkey_host;

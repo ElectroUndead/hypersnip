@@ -30,7 +30,7 @@ pub struct NoticeView {
 }
 
 /// The first line.
-fn headline_text(h: Headline) -> &'static str {
+pub(super) fn headline_text(h: Headline) -> &'static str {
     match h {
         Headline::Copied => text::copied(),
         Headline::CopiedAndSaved => text::copied_and_saved(),
@@ -41,7 +41,7 @@ fn headline_text(h: Headline) -> &'static str {
 }
 
 /// The second line: what a save is doing, else the file's name once it is saved, a failed save, or else the size of the picture.
-fn subtitle(o: &Outcome, saving: bool) -> String {
+pub(super) fn subtitle(o: &Outcome, saving: bool) -> String {
     if saving {
         return text::saving().to_string();
     }

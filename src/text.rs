@@ -79,6 +79,22 @@ pub fn instant() -> &'static str {
 pub fn instant_hint() -> &'static str {
     t!("Skips the drawing tools: the snip goes straight to the clipboard")
 }
+pub fn after_snip() -> &'static str {
+    t!("After a snip")
+}
+pub fn after_snip_hint() -> &'static str {
+    t!("A snip that goes wrong always says so")
+}
+pub fn after_snip_windows_hint() -> &'static str {
+    t!("A Windows notification has no Save button. A snip that goes wrong always says so")
+}
+pub fn after_snip_label(a: crate::settings::AfterSnip) -> &'static str {
+    match a {
+        crate::settings::AfterSnip::Notice => t!("Show the notice"),
+        crate::settings::AfterSnip::Windows => t!("Windows notification"),
+        crate::settings::AfterSnip::Nothing => t!("Nothing"),
+    }
+}
 pub fn picture_format() -> &'static str {
     t!("Picture format")
 }

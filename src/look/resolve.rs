@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn over_glass_turns_the_window_transparent() {
         let base = resolve(&with(RfLook { backdrop: Backdrop::Glass, ..Default::default() }), true);
-        let l = over_glass(base.clone(), 50, false);
+        let l = over_glass(base, 50, false);
         assert_eq!(l.material, WindowBackgroundAppearance::Transparent);
         assert_eq!(l.palette.window_bg.a, 0.18);
         assert_eq!(l.palette.content_bg.a, 0.22);

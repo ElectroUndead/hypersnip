@@ -16,7 +16,7 @@ use gpui_kit::*;
 use crate::glass::{Glass, Poll};
 use crate::hotkey::{self, Hotkey};
 use crate::look::{self, Look};
-use crate::settings::{self, Format, Settings};
+use crate::settings::{self, AfterSnip, Format, Settings};
 use crate::text;
 use crate::win::autostart;
 
@@ -327,6 +327,9 @@ impl Render for SettingsView {
         let formats = h_flex().gap(px(6.)).children(Format::ALL.into_iter().map(|f| {
             chip(("format", f as usize), f.label(), s.format == f, &look).on_click(cx.listener(move |this, _, _, cx| this.change(cx, |s| s.format = f)))
         }));
+        let afters = h_flex().gap(px(6.)).children(AfterSnip::ALL.into_iter().map(|a| {
+            chip(("after", a as usize), text::after_snip_label(a), s.after_snip == a, &look).on_click(cx.listener(move |this, _, _, cx| this.change(cx, |s| s.after_snip = a)))
+        }));
         let step = |id: &'static str, label: &'static str, delta: i32| {
             chip(id, label, false, &look).on_click(cx.listener(move |this, _, _, cx| {
                 this.change(cx, |s| s.quality = (i32::from(s.quality) + delta).clamp(1, 100) as u8);
@@ -402,6 +405,12 @@ impl Render for SettingsView {
                         Some(text::instant_hint()),
                         &look,
                         switch("instant", s.instant, &look, cx, |this, cx| this.change(cx, |s| s.instant = !s.instant)),
+                    ))
+                    .child(row(
+                        text::after_snip(),
+                        Some(if s.after_snip == AfterSnip::Windows { text::after_snip_windows_hint() } else { text::after_snip_hint() }),
+                        &look,
+                        afters,
                     ))
                     .child(row(text::picture_format(), (s.format == Format::Webp).then(text::webp_note), &look, formats))
                     .when(s.format == Format::Jpeg, |d| d.child(row(text::jpeg_quality(), None, &look, quality)))

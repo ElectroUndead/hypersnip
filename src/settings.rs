@@ -52,6 +52,35 @@ impl Format {
     }
 }
 
+/// What follows a finished snip. A snip that went wrong always says so, in the notice (or the Windows notification), whatever
+/// this is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AfterSnip {
+    /// HyperSnip's own notice, with Save (the way it always was).
+    #[default]
+    Notice,
+    /// A Windows notification; the notice when Windows does not show it.
+    Windows,
+    /// Nothing.
+    Nothing,
+}
+
+impl AfterSnip {
+    pub const ALL: [AfterSnip; 3] = [AfterSnip::Notice, AfterSnip::Windows, AfterSnip::Nothing];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            AfterSnip::Notice => "notice",
+            AfterSnip::Windows => "windows",
+            AfterSnip::Nothing => "nothing",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<AfterSnip> {
+        AfterSnip::ALL.into_iter().find(|a| a.code() == code.trim().to_ascii_lowercase())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     /// Where snips are saved; empty is `Pictures\Screenshots`.
@@ -68,13 +97,14 @@ pub struct Settings {
     pub hotkey: String,
     /// Remembered for the settings window; the registry's `Run` value is what really starts it (`win::autostart`).
     pub start_with_windows: bool,
+    pub after_snip: AfterSnip,
 }
 
 pub const DEFAULT_QUALITY: u8 = 90;
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { save_dir: String::new(), autosave: false, instant: false, format: Format::Png, quality: DEFAULT_QUALITY, hotkey: String::new(), start_with_windows: false }
+        Settings { save_dir: String::new(), autosave: false, instant: false, format: Format::Png, quality: DEFAULT_QUALITY, hotkey: String::new(), start_with_windows: false, after_snip: AfterSnip::Notice }
     }
 }
 
@@ -108,6 +138,9 @@ impl Settings {
         if let Some(v) = table.get("start_with_windows").and_then(|v| v.as_bool()) {
             s.start_with_windows = v;
         }
+        if let Some(a) = table.get("after_snip").and_then(|v| v.as_str()).and_then(AfterSnip::from_code) {
+            s.after_snip = a;
+        }
         Ok(s)
     }
 
@@ -120,6 +153,7 @@ impl Settings {
         t.insert("quality".into(), i64::from(self.quality).into());
         t.insert("hotkey".into(), self.hotkey.clone().into());
         t.insert("start_with_windows".into(), self.start_with_windows.into());
+        t.insert("after_snip".into(), self.after_snip.code().into());
         t.to_string()
     }
 
@@ -190,7 +224,7 @@ mod tests {
 
     #[test]
     fn it_round_trips() {
-        let s = Settings { save_dir: r"D:\shots".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true };
+        let s = Settings { save_dir: r"D:\shots".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows };
         assert_eq!(Settings::parse(&s.to_toml()).unwrap(), s);
     }
 
@@ -203,6 +237,8 @@ mod tests {
         assert!(!s.autosave);
         assert_eq!(s.save_dir, r"E:\x");
         assert_eq!(Settings::parse("quality = 0").unwrap().quality, 1);
+        assert_eq!(Settings::parse("after_snip = \"toast\"").unwrap().after_snip, AfterSnip::Notice, "an unknown choice is the notice");
+        assert_eq!(Settings::parse("after_snip = \"Nothing\"").unwrap().after_snip, AfterSnip::Nothing);
     }
 
     #[test]

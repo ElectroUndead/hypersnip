@@ -58,7 +58,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::*;
 
 use crate::rect::Rect;
-use crate::settings::Settings;
+use crate::settings::{AfterSnip, Settings};
 use crate::snip::capture::Captured;
 use crate::snip::geom::Monitor;
 use crate::snip::keys::{Key, KeyGrab};
@@ -890,15 +890,86 @@ fn take_items(region: Rect, items: Vec<Item>, autosave: Option<bool>, cx: &mut A
     }
     cx.spawn(async move |cx| {
         let made = rx.await;
-        cx.update(|cx| {
-            WORKING.fetch_sub(1, Ordering::Relaxed);
-            match made {
-                Ok(m) => open_notice(m, on, &monitors, cx),
-                Err(_) => ended(cx),
+        cx.update(|cx| match made {
+            Ok(m) => after_snip(m, on, monitors, cx),
+            Err(_) => {
+                WORKING.fetch_sub(1, Ordering::Relaxed);
+                ended(cx)
             }
         });
     })
     .detach();
+}
+
+/// What follows a finished snip, as Settings › After a snip says: the notice, a Windows notification (the notice when Windows does
+/// not show it), or nothing. A snip that went wrong always gets the notice or the notification. Ends the work `take_items` began.
+fn after_snip(made: finish::Made, on: usize, monitors: Vec<Monitor>, cx: &mut App) {
+    let after = cx.try_global::<Settings>().map(|s| s.after_snip).unwrap_or_default();
+    match after {
+        AfterSnip::Notice => {
+            WORKING.fetch_sub(1, Ordering::Relaxed);
+            open_notice(made, on, &monitors, cx)
+        }
+        AfterSnip::Nothing if plan::went_well(&made.outcome) => {
+            log::info!("snip: copied, saved {}; no notice (the setting)", matches!(made.outcome.saved, Some(Ok(_))));
+            WORKING.fetch_sub(1, Ordering::Relaxed);
+            ended(cx)
+        }
+        AfterSnip::Nothing => {
+            WORKING.fetch_sub(1, Ordering::Relaxed);
+            open_notice(made, on, &monitors, cx)
+        }
+        AfterSnip::Windows => {
+            // (the work count is held until Windows has the notification: a `--snip` process must not end before)
+            let (tx, rx) = futures::channel::oneshot::channel();
+            let spawned = std::thread::Builder::new().name("hypersnip-toast".into()).spawn(move || {
+                let r = toast_for(&made);
+                let _ = tx.send((r, made));
+            });
+            if let Err(e) = spawned {
+                log::warn!("snip: the notification thread could not be started: {e}");
+                WORKING.fetch_sub(1, Ordering::Relaxed);
+                return ended(cx);
+            }
+            cx.spawn(async move |cx| {
+                let res = rx.await;
+                cx.update(|cx| {
+                    WORKING.fetch_sub(1, Ordering::Relaxed);
+                    match res {
+                        Ok((Ok(()), _)) => {
+                            log::info!("snip: told by a Windows notification");
+                            ended(cx)
+                        }
+                        Ok((Err(e), made)) => {
+                            log::warn!("snip: no Windows notification ({e}); the notice instead");
+                            open_notice(made, on, &monitors, cx)
+                        }
+                        Err(_) => ended(cx),
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+}
+
+/// The Windows notification for `made`: the notice's two lines, and the picture when there is a PNG or JPEG of it (the saved file,
+/// else a copy in the temporary folder that the next snip overwrites). Blocking.
+fn toast_for(made: &finish::Made) -> Result<(), String> {
+    let o = &made.outcome;
+    let title = notice::headline_text(plan::headline(o));
+    let line = notice::subtitle(o, false);
+    let pictured = |ext: &str| ext.eq_ignore_ascii_case("png") || ext.eq_ignore_ascii_case("jpg");
+    let image = match (&o.saved, &made.file) {
+        (Some(Ok(path)), _) if path.extension().and_then(|e| e.to_str()).is_some_and(pictured) => Some(path.clone()),
+        (_, Some(f)) if pictured(f.ext) => {
+            let dir = std::env::temp_dir().join("HyperSnip");
+            let path = dir.join(format!("last-snip.{}", f.ext));
+            (std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&path, f.bytes.as_slice()).is_ok()).then_some(path)
+        }
+        _ => None,
+    };
+    crate::win::toast::show(title, &line, image.as_deref())
 }
 
 fn open_notice(made: finish::Made, on: usize, monitors: &[Monitor], cx: &mut App) {
