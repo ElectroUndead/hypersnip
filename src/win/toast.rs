@@ -84,7 +84,7 @@ fn register() -> Result<(), String> {
     if r != ERROR_SUCCESS {
         return Err(format!("the notification ID could not be registered ({r:?})"));
     }
-    let mut ok = set(key, "DisplayName", "HyperSnip");
+    let mut ok = set(key, "DisplayName", "hypersnip");
     if let Some(icon) = icon_file() {
         ok &= set(key, "IconUri", &icon.to_string_lossy());
     }

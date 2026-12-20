@@ -59,7 +59,7 @@ pub fn snip_name() -> &'static str {
 
 // The settings window
 pub fn settings_title() -> &'static str {
-    t!("HyperSnip settings")
+    t!("hypersnip settings")
 }
 pub fn save_folder() -> &'static str {
     t!("Save folder")
@@ -114,7 +114,7 @@ pub fn hotkey_prompt() -> &'static str {
     t!("Press the keys…")
 }
 pub fn hotkey_hint() -> &'static str {
-    t!("A global shortcut for a snip. HyperSnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself")
+    t!("A global shortcut for a snip. hypersnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself")
 }
 pub fn hotkey_taken() -> &'static str {
     t!("Another program has this shortcut")
@@ -126,7 +126,7 @@ pub fn autostart() -> &'static str {
     t!("Start with Windows")
 }
 pub fn autostart_hint() -> &'static str {
-    t!("Starts HyperSnip hidden when you sign in, to hold the hotkey. Off by default")
+    t!("Starts hypersnip hidden when you sign in, to hold the hotkey. Off by default")
 }
 pub fn snip_after() -> &'static str {
     t!("Snip after a delay")

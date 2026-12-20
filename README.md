@@ -1,6 +1,6 @@
-<img src="assets/hypersnip-256.png" width="96" alt="HyperSnip logo">
+<img src="assets/hypersnip-256.png" width="96" alt="hypersnip logo">
 
-# HyperSnip
+# hypersnip
 
 A screen snip tool for Windows, written in Rust with GPUI: a [rustyfiles](https://github.com/gelenmedya/rustyfiles) add-on,
 installed from rustyfiles' Settings › Add-ons.
@@ -11,7 +11,7 @@ are planned. Screen recording is planned as a separate add-on. Please report wha
 * `hypersnip.exe` opens its Settings window and ends when the window closes. There is no tray icon. With a hotkey set it stays
   running with no window, to hold the hotkey ("Start with Windows" starts it hidden at sign-in, with `--resident`); clear the
   hotkey and it ends once no window is open. A second plain start shows the running one's Settings.
-* `hypersnip.exe --snip` takes a snip: it asks the running HyperSnip, or does one snip and ends when none runs.
+* `hypersnip.exe --snip` takes a snip: it asks the running hypersnip, or does one snip and ends when none runs.
   `--snip --delay 5` waits five seconds first; the Settings window has buttons for 3, 5 and 10.
 * Region, window under the pointer (snapping, Tab turns it off), whole screen (F), over every monitor; copy to the clipboard,
   save to a folder as PNG, JPEG or WebP.

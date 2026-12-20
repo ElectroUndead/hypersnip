@@ -258,10 +258,10 @@
   "en": "Screen snip"
  },
  {
-  "id": "61aa512e",
-  "key": "HyperSnip settings",
-  "tr": "HyperSnip settings",
-  "en": "HyperSnip settings"
+  "id": "6dcab0ae",
+  "key": "hypersnip settings",
+  "tr": "hypersnip settings",
+  "en": "hypersnip settings"
  },
  {
   "id": "67728efc",
@@ -372,10 +372,10 @@
   "en": "Press the keys…"
  },
  {
-  "id": "d4c51f14",
-  "key": "A global shortcut for a snip. HyperSnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself",
-  "tr": "A global shortcut for a snip. HyperSnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself",
-  "en": "A global shortcut for a snip. HyperSnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself"
+  "id": "477ff894",
+  "key": "A global shortcut for a snip. hypersnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself",
+  "tr": "A global shortcut for a snip. hypersnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself",
+  "en": "A global shortcut for a snip. hypersnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself"
  },
  {
   "id": "5152fabe",
@@ -396,10 +396,10 @@
   "en": "Start with Windows"
  },
  {
-  "id": "8113067d",
-  "key": "Starts HyperSnip hidden when you sign in, to hold the hotkey. Off by default",
-  "tr": "Starts HyperSnip hidden when you sign in, to hold the hotkey. Off by default",
-  "en": "Starts HyperSnip hidden when you sign in, to hold the hotkey. Off by default"
+  "id": "36069afd",
+  "key": "Starts hypersnip hidden when you sign in, to hold the hotkey. Off by default",
+  "tr": "Starts hypersnip hidden when you sign in, to hold the hotkey. Off by default",
+  "en": "Starts hypersnip hidden when you sign in, to hold the hotkey. Off by default"
  },
  {
   "id": "3a2c0503",
