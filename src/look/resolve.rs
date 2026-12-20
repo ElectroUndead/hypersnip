@@ -28,6 +28,34 @@ pub struct Look {
 }
 
 /// `system_dark`: Windows is in dark mode (used when rustyfiles leaves the choice to the system).
+/// The window and content washes over a running HyperGlass, from rustyfiles' surface setting 0-100 (the values rustyfiles and HyperTask
+/// use, so the settings window looks like their windows on the same glass).
+pub fn glass_washes(dark: bool, surface: u8) -> (f32, f32) {
+    let ((w50, c50), (w100, c100)) = if dark { ((0.18, 0.22), (0.40, 0.45)) } else { ((0.20, 0.35), (0.30, 0.50)) };
+    let v = f32::from(surface.min(100));
+    let lerp = |a: f32, b: f32, t: f32| a * (1.0 - t) + b * t;
+    if v <= 50.0 {
+        let t = v / 50.0;
+        (lerp(0.0, w50, t), lerp(0.0, c50, t))
+    } else {
+        let t = (v - 50.0) / 50.0;
+        (lerp(w50, w100, t), lerp(c50, c100, t))
+    }
+}
+
+/// The look while HyperGlass runs behind a window: the washes are the veil at rustyfiles' strength (Black takes a deeper veil of
+/// black), the title bar clear, and the window transparent.
+pub fn over_glass(mut look: Look, surface: u8, black: bool) -> Look {
+    let p = &mut look.palette;
+    let (w, c) = glass_washes(p.dark, surface);
+    let (w, c) = if black { ((w * 2.4).min(0.92), (c * 1.8).min(0.92)) } else { (w, c) };
+    p.window_bg.a = w;
+    p.content_bg.a = c;
+    p.titlebar_bg.a = 0.0;
+    look.material = WindowBackgroundAppearance::Transparent;
+    look
+}
+
 pub fn resolve(s: &Sources, system_dark: bool) -> Look {
     let own = s.rf.accent.map(from_color);
     let accent = own.as_ref().or(s.windows_accent.as_ref());
@@ -112,6 +140,28 @@ mod tests {
         let solid = black(Backdrop::Solid);
         assert_eq!(solid.material, WindowBackgroundAppearance::Opaque);
         assert_eq!(solid.palette.window_bg, hex(0x000000));
+    }
+
+    #[test]
+    fn the_glass_wash_grows_with_the_surface() {
+        assert_eq!(glass_washes(true, 0), (0.0, 0.0));
+        assert_eq!(glass_washes(true, 50), (0.18, 0.22));
+        assert_eq!(glass_washes(false, 100), (0.30, 0.50));
+        // past 100 counts as 100
+        assert_eq!(glass_washes(true, 200), glass_washes(true, 100));
+    }
+
+    #[test]
+    fn over_glass_turns_the_window_transparent() {
+        let base = resolve(&with(RfLook { backdrop: Backdrop::Glass, ..Default::default() }), true);
+        let l = over_glass(base.clone(), 50, false);
+        assert_eq!(l.material, WindowBackgroundAppearance::Transparent);
+        assert_eq!(l.palette.window_bg.a, 0.18);
+        assert_eq!(l.palette.content_bg.a, 0.22);
+        assert_eq!(l.palette.titlebar_bg.a, 0.0);
+        // Black keeps a deeper veil, never fully opaque
+        let b = over_glass(base, 100, true);
+        assert!(b.palette.window_bg.a > 0.40 && b.palette.window_bg.a <= 0.92);
     }
 
     #[test]

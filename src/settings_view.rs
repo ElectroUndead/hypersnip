@@ -13,6 +13,7 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::glass::{Glass, Poll};
 use crate::hotkey::{self, Hotkey};
 use crate::look::{self, Look};
 use crate::settings::{self, Format, Settings};
@@ -67,6 +68,13 @@ pub struct SettingsView {
     focus: FocusHandle,
     /// Counts changes, so that only the last of a burst is written.
     save_gen: u64,
+    /// HyperGlass behind the window when rustyfiles' backdrop is HyperGlass, as rustyfiles' and HyperTask's windows have it: Mica while
+    /// the engine starts (or when it can't), then a transparent window over the glass.
+    glass: Glass,
+    /// rustyfiles' backdrop asked for the glass when it was last looked at.
+    glass_wanted: bool,
+    /// The window's material was last set for a running glass.
+    glass_applied: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -74,6 +82,7 @@ impl SettingsView {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let look = look::current(cx);
         look::apply(&look, &look::current_rf(cx), window, cx);
+        let hwnd = crate::shot::hwnd_of(window);
         let current = cx.global::<Settings>().clone();
         let folder = cx.new(|cx| InputState::new(window, cx).placeholder(r"Pictures\Screenshots"));
         folder.update(cx, |s, cx| s.set_value(current.save_dir.clone(), window, cx));
@@ -85,15 +94,13 @@ impl SettingsView {
             }
         }));
         // rustyfiles' look changed, or Windows' dark mode: the window follows
-        subs.push(cx.observe_global_in::<look::Current>(window, |_, window, cx| {
-            let look = look::current(cx);
-            look::apply(&look, &look::current_rf(cx), window, cx);
-            cx.notify();
+        subs.push(cx.observe_global_in::<look::Current>(window, |this, window, cx| {
+            this.sync_glass(window, cx);
+            this.apply_look(window, cx);
         }));
-        subs.push(cx.observe_window_appearance(window, |_, window, cx| {
-            let look = look::current(cx);
-            look::apply(&look, &look::current_rf(cx), window, cx);
-            cx.notify();
+        subs.push(cx.observe_window_appearance(window, |this, window, cx| {
+            this.sync_glass(window, cx);
+            this.apply_look(window, cx);
         }));
         // the window closing is the end of the program when there is no hotkey to hold
         cx.on_release(|_, cx| {
@@ -113,7 +120,86 @@ impl SettingsView {
             }
         })
         .detach();
-        SettingsView { folder, capturing: false, focus: cx.focus_handle(), save_gen: 0, _subs: subs }
+        let mut view = SettingsView { folder, capturing: false, focus: cx.focus_handle(), save_gen: 0, glass: Glass::default(), glass_wanted: false, glass_applied: false, _subs: subs };
+        view.start_glass(hwnd, look.glass, look.palette.dark, window, cx);
+        view
+    }
+
+    /// The look on the window: rustyfiles' material, or the transparent window with its veil once the glass is drawn.
+    fn apply_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rf = look::current_rf(cx);
+        let base = look::current(cx);
+        let shown = self.glass.shown() && base.glass;
+        if self.glass_applied && !shown {
+            // "Transparent" turns on an accent policy the Mica calls don't turn off: clear it first
+            window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+        }
+        self.glass_applied = shown;
+        let next = if shown { look::over_glass(base, rf.hg[4], rf.theme == look::rf_settings::ThemePref::Black) } else { base };
+        look::apply(&next, &rf, window, cx);
+        cx.notify();
+    }
+
+    /// The look in force for painting: over a running glass the washes are see-through.
+    fn painted_look(&self, cx: &App) -> Look {
+        let base = look::current(cx);
+        if self.glass_applied {
+            let rf = look::current_rf(cx);
+            look::over_glass(base, rf.hg[4], rf.theme == look::rf_settings::ThemePref::Black)
+        } else {
+            base
+        }
+    }
+
+    /// Starts the glass, or stops it, as rustyfiles' backdrop now asks.
+    fn sync_glass(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let look = look::current(cx);
+        if look.glass == self.glass_wanted {
+            return;
+        }
+        let hwnd = crate::shot::hwnd_of(window);
+        self.glass.stop();
+        self.start_glass(hwnd, look.glass, look.palette.dark, window, cx);
+    }
+
+    fn start_glass(&mut self, hwnd: isize, wanted: bool, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.glass_wanted = wanted;
+        if !wanted || !Glass::AVAILABLE {
+            return;
+        }
+        if !self.glass.start(hwnd, dark) {
+            log::warn!("HyperGlass did not start on the settings window: {}", self.glass.failure().unwrap_or_default());
+            return;
+        }
+        // the engine reports from its own thread: asked every 50 ms until it has drawn, then every 500 ms (a glass lost later, as
+        // to a removed graphics device, puts Mica back)
+        let generation = self.glass.generation();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let Ok(shown) = this.update(cx, |t, _| t.glass.shown()) else { break };
+                cx.background_executor().timer(Duration::from_millis(if shown { 500 } else { 50 })).await;
+                let Ok(go_on) = this.update_in(cx, |t, window, cx| match t.glass.poll(generation) {
+                    Poll::Stop => false,
+                    Poll::Starting => true,
+                    Poll::Running { first } => {
+                        if first {
+                            t.apply_look(window, cx);
+                        }
+                        true
+                    }
+                    Poll::Failed => {
+                        t.apply_look(window, cx);
+                        false
+                    }
+                }) else {
+                    break;
+                };
+                if !go_on {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     /// Changes the global settings and writes them a moment later.
@@ -233,7 +319,7 @@ fn row(label: &'static str, hint: Option<&'static str>, look: &Look, control: im
 
 impl Render for SettingsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let look = look::current(cx);
+        let look = self.painted_look(cx);
         let p = look.palette;
         let s = cx.global::<Settings>().clone();
         let registered = crate::hotkey_registered(cx);
