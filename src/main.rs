@@ -50,12 +50,16 @@ fn main() {
     } else {
         Signal::Show
     };
-    let signals = match win::single::claim(signal) {
+    let (signals, replaced) = match win::single::claim(signal) {
         Claim::Shown => return,
-        Claim::First(rx) => Some(rx),
-        Claim::Alone => None,
+        Claim::First(rx) => (Some(rx), false),
+        Claim::Replaced(rx) => (Some(rx), true),
+        Claim::Alone => (None, false),
     };
-    let resident = !args.snip && args.open.is_none();
+    // (an older version left running after an update was ended for this start: with a hotkey set this one stays in its place to
+    // hold it, whatever it was started for)
+    let asked = args.snip || args.open.is_some();
+    let resident = !asked || (replaced && !settings::load().hotkey.is_empty());
     let delay = Duration::from_secs(u64::from(args.delay));
 
     // No window is the normal state of this program (the resident one has none; a snip's overlay closes before its notice opens): on
@@ -84,8 +88,16 @@ fn main() {
             }
             return;
         }
-        // (a plain start shows the settings; the sign-in start shows nothing)
-        run_resident(!args.resident, cx);
+        // (a plain start shows the settings; the sign-in start shows nothing; a start that took an old version's place does what it
+        // was started for)
+        run_resident(!args.resident && !asked, cx);
+        if let Some(id) = args.open {
+            shot::revisit(id, cx);
+        } else if args.snip && delay.is_zero() {
+            shot::start(cx);
+        } else if args.snip {
+            shot::start_after(delay, cx);
+        }
     });
 }
 
