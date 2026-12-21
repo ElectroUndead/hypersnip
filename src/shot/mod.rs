@@ -1034,13 +1034,23 @@ fn take_items(region: Rect, items: Vec<Item>, autosave: Option<bool>, cx: &mut A
         settings.autosave = save;
     }
     let out = Output::of(&settings);
+    let auto_ocr = settings.auto_ocr;
     work_begin();
     let (tx, rx) = futures::channel::oneshot::channel();
     let spawned = std::thread::Builder::new().name("hypersnip-copy".into()).spawn(move || {
+        let ocr_frame = if auto_ocr {
+            let parts: Vec<crate::snip::frame::Part<'_>> = sources.iter().map(Source::part).collect();
+            crate::snip::frame::crop_parts(&parts, region).map(|mut frame| {
+                let _ = crate::annot::raster::render(&mut frame, (region.left, region.top), &items);
+                std::sync::Arc::new(frame)
+            })
+        } else {
+            None
+        };
         let made = finish::run(&sources, region, &items, &settings, &out);
         // (the pictures go with this thread: the memory is back before the notice has been read)
         drop(sources);
-        let _ = tx.send(made);
+        let _ = tx.send((made, ocr_frame));
     });
     if let Err(e) = spawned {
         // (the failure notice first: a `--snip` process ends when nothing is left, and the notice is what is left)
@@ -1050,7 +1060,12 @@ fn take_items(region: Rect, items: Vec<Item>, autosave: Option<bool>, cx: &mut A
     cx.spawn(async move |cx| {
         let made = rx.await;
         cx.update(|cx| match made {
-            Ok(m) => after_snip(m, on, monitors, cx),
+            Ok((m, ocr_frame)) => {
+                if let Some(frame) = ocr_frame {
+                    open_ocr(frame, cx);
+                }
+                after_snip(m, on, monitors, cx);
+            }
             Err(_) => {
                 WORKING.fetch_sub(1, Ordering::Relaxed);
                 ended(cx)

@@ -247,6 +247,15 @@ pub fn ocr_copied() -> &'static str {
 pub fn ocr_save_txt() -> &'static str {
     t!("Save .txt…")
 }
+pub fn ocr_save_pdf() -> &'static str {
+    t!("Save PDF…")
+}
+pub fn auto_ocr() -> &'static str {
+    t!("Run OCR automatically after each snip")
+}
+pub fn auto_ocr_hint() -> &'static str {
+    t!("Opens the recognized text window after copying the snip. Off by default")
+}
 pub fn ocr_saved() -> &'static str {
     t!("Saved")
 }

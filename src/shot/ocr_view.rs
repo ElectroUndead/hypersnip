@@ -16,7 +16,8 @@ use crate::look::{self, Look};
 use crate::settings::{self, Settings};
 use crate::snip::frame::Frame;
 use crate::text;
-use crate::win::ocr::{self, OcrLanguage};
+use crate::win::ocr::{self, OcrLanguage, OcrWordBox};
+use crate::win::pdf;
 
 pub const WIDTH: f32 = 520.0;
 pub const HEIGHT: f32 = 420.0;
@@ -24,6 +25,7 @@ pub const HEIGHT: f32 = 420.0;
 pub struct OcrView {
     frame: Arc<Frame>,
     editor: Entity<EditorState>,
+    words: Vec<OcrWordBox>,
     languages: Vec<OcrLanguage>,
     active_lang: String,
     status: Option<SharedString>,
@@ -58,6 +60,7 @@ impl OcrView {
         let mut this = OcrView {
             frame,
             editor,
+            words: Vec::new(),
             languages: Vec::new(),
             active_lang,
             status: Some(text::ocr_running().into()),
@@ -168,7 +171,7 @@ impl OcrView {
         cx.spawn_in(window, async move |this, cx| {
             let res = cx
                 .background_executor()
-                .spawn(async move { ocr::recognize_bgra(&frame.bgra, frame.width, frame.height, lang.as_deref()) })
+                .spawn(async move { ocr::recognize_bgra_full(&frame.bgra, frame.width, frame.height, lang.as_deref()) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.run_gen != run_gen {
@@ -176,11 +179,13 @@ impl OcrView {
                 }
                 match res {
                     Ok(recognized) => {
-                        let empty = recognized.trim().is_empty();
-                        this.editor.update(cx, |s, cx| s.set_value(recognized, window, cx));
+                        let empty = recognized.text.trim().is_empty();
+                        this.words = recognized.words;
+                        this.editor.update(cx, |s, cx| s.set_value(recognized.text, window, cx));
                         this.status = empty.then(|| text::ocr_empty().into());
                     }
                     Err(e) => {
+                        this.words.clear();
                         this.status = Some(e.into());
                     }
                 }
@@ -215,6 +220,34 @@ impl OcrView {
                     Ok(()) => text::ocr_copied().into(),
                     Err(e) => e.into(),
                 });
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn save_pdf(&mut self, cx: &mut Context<Self>) {
+        let frame = self.frame.clone();
+        let words = self.words.clone();
+        let stem = format!("{}.pdf", text::snip_name());
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let Some(path) = ocr::save_pdf_dialog(&stem)? else {
+                        return Ok(None);
+                    };
+                    let bytes = pdf::build_searchable_pdf(&frame, &words)?;
+                    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+                    Ok::<Option<std::path::PathBuf>, String>(Some(path))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match res {
+                    Ok(Some(path)) => this.status = Some(format!("{}: {}", text::ocr_saved(), path.display()).into()),
+                    Ok(None) => {}
+                    Err(e) => this.status = Some(e.into()),
+                }
                 cx.notify();
             });
         })
@@ -334,6 +367,10 @@ impl Render for OcrView {
                                 h_flex()
                                     .gap(px(6.))
                                     .flex_shrink_0()
+                                    .child(
+                                        chip("ocr-save-pdf", text::ocr_save_pdf(), false, &look)
+                                            .on_click(cx.listener(|this, _, _, cx| this.save_pdf(cx))),
+                                    )
                                     .child(
                                         chip("ocr-save", text::ocr_save_txt(), false, &look)
                                             .on_click(cx.listener(|this, _, _, cx| this.save_txt(cx))),

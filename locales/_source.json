@@ -252,6 +252,24 @@
   "en": "Save .txt…"
  },
  {
+  "id": "8805a7f6",
+  "key": "Save PDF…",
+  "tr": "Save PDF…",
+  "en": "Save PDF…"
+ },
+ {
+  "id": "d6f5d242",
+  "key": "Run OCR automatically after each snip",
+  "tr": "Run OCR automatically after each snip",
+  "en": "Run OCR automatically after each snip"
+ },
+ {
+  "id": "8954e4a5",
+  "key": "Opens the recognized text window after copying the snip. Off by default",
+  "tr": "Opens the recognized text window after copying the snip. Off by default",
+  "en": "Opens the recognized text window after copying the snip. Off by default"
+ },
+ {
   "id": "e528b475",
   "key": "No Windows OCR language packs are installed",
   "tr": "No Windows OCR language packs are installed",

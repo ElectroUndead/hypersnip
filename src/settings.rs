@@ -103,13 +103,15 @@ pub struct Settings {
     pub sound: bool,
     /// BCP-47 tag for Windows OCR (`en-US`, `ru`, ...); empty uses the user's Windows profile languages.
     pub ocr_language: String,
+    /// Open the OCR preview automatically after each snip (off by default).
+    pub auto_ocr: bool,
 }
 
 pub const DEFAULT_QUALITY: u8 = 90;
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { save_dir: String::new(), autosave: false, instant: false, format: Format::Png, quality: DEFAULT_QUALITY, hotkey: String::new(), start_with_windows: false, after_snip: AfterSnip::Notice, sound: true, ocr_language: String::new() }
+        Settings { save_dir: String::new(), autosave: false, instant: false, format: Format::Png, quality: DEFAULT_QUALITY, hotkey: String::new(), start_with_windows: false, after_snip: AfterSnip::Notice, sound: true, ocr_language: String::new(), auto_ocr: false }
     }
 }
 
@@ -152,6 +154,9 @@ impl Settings {
         if let Some(v) = table.get("ocr_language").and_then(|v| v.as_str()) {
             s.ocr_language = v.trim().to_string();
         }
+        if let Some(v) = table.get("auto_ocr").and_then(|v| v.as_bool()) {
+            s.auto_ocr = v;
+        }
         Ok(s)
     }
 
@@ -167,6 +172,7 @@ impl Settings {
         t.insert("after_snip".into(), self.after_snip.code().into());
         t.insert("sound".into(), self.sound.into());
         t.insert("ocr_language".into(), self.ocr_language.clone().into());
+        t.insert("auto_ocr".into(), self.auto_ocr.into());
         t.to_string()
     }
 
@@ -267,7 +273,7 @@ mod tests {
 
     #[test]
     fn it_round_trips() {
-        let s = Settings { save_dir: r"D:\shots".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows, sound: false, ocr_language: "en-US".into() };
+        let s = Settings { save_dir: r"D:\shots".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows, sound: false, ocr_language: "en-US".into(), auto_ocr: true };
         assert_eq!(Settings::parse(&s.to_toml()).unwrap(), s);
     }
 

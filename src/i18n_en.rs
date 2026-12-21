@@ -48,6 +48,9 @@ pub const EN: &[(&str, &str)] = &[
     ("Copy text", "Copy text"),
     ("Text copied to clipboard", "Text copied to clipboard"),
     ("Save .txt…", "Save .txt…"),
+    ("Save PDF…", "Save PDF…"),
+    ("Run OCR automatically after each snip", "Run OCR automatically after each snip"),
+    ("Opens the recognized text window after copying the snip. Off by default", "Opens the recognized text window after copying the snip. Off by default"),
     ("No Windows OCR language packs are installed", "No Windows OCR language packs are installed"),
     // the notice
     ("Copied to the clipboard", "Copied to the clipboard"),
