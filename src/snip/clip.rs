@@ -169,6 +169,62 @@ impl ClipApi for SystemClipboard {
     }
 }
 
+/// Writes UTF-16 text (`CF_UNICODETEXT`) to the Windows clipboard from a worker thread.
+pub fn write_text(text: &str) -> Result<(), String> {
+    use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
+    use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+    use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, HWND_MESSAGE, WINDOW_EX_STYLE, WS_POPUP};
+    use windows::core::w;
+
+    const CF_UNICODETEXT: u32 = 13;
+    let utf16: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let byte_len = utf16.len() * size_of::<u16>();
+
+    unsafe {
+        let owner = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("hypersnip-ocr-clipboard"), WS_POPUP, 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None)
+            .map_err(|e| format!("no owner window for the clipboard: {e}"))?;
+        let mut opened = false;
+        let mut last = String::new();
+        for _ in 0..OPEN_TRIES {
+            match OpenClipboard(Some(owner)) {
+                Ok(()) => {
+                    opened = true;
+                    break;
+                }
+                Err(e) => last = e.to_string(),
+            }
+            std::thread::sleep(OPEN_PAUSE);
+        }
+        let res = if !opened {
+            Err(format!("the clipboard could not be opened: {last}"))
+        } else {
+            let inner = (|| -> Result<(), String> {
+                EmptyClipboard().map_err(|e| format!("the clipboard could not be emptied: {e}"))?;
+                let h: HGLOBAL = GlobalAlloc(GMEM_MOVEABLE, byte_len).map_err(|e| e.to_string())?;
+                let p = GlobalLock(h) as *mut u16;
+                if p.is_null() {
+                    let _ = GlobalFree(Some(h));
+                    return Err("GlobalLock".to_string());
+                }
+                std::ptr::copy_nonoverlapping(utf16.as_ptr(), p, utf16.len());
+                let _ = GlobalUnlock(h);
+                match SetClipboardData(CF_UNICODETEXT, Some(HANDLE(h.0))) {
+                    Ok(_) => Ok(()),
+                    Err(e) => {
+                        let _ = GlobalFree(Some(h));
+                        Err(e.to_string())
+                    }
+                }
+            })();
+            let _ = CloseClipboard();
+            inner
+        };
+        let _ = DestroyWindow(owner);
+        res
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

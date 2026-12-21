@@ -101,13 +101,15 @@ pub struct Settings {
     /// The short sound when a snip is taken: rustyfiles' built-in snip played it (on by default), and after rustyfiles hands its
     /// Win+Shift+S to hypersnip the snip should sound the same (2026-12-20: "the screenshot sound is gone").
     pub sound: bool,
+    /// BCP-47 tag for Windows OCR (`en-US`, `ru`, ...); empty uses the user's Windows profile languages.
+    pub ocr_language: String,
 }
 
 pub const DEFAULT_QUALITY: u8 = 90;
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { save_dir: String::new(), autosave: false, instant: false, format: Format::Png, quality: DEFAULT_QUALITY, hotkey: String::new(), start_with_windows: false, after_snip: AfterSnip::Notice, sound: true }
+        Settings { save_dir: String::new(), autosave: false, instant: false, format: Format::Png, quality: DEFAULT_QUALITY, hotkey: String::new(), start_with_windows: false, after_snip: AfterSnip::Notice, sound: true, ocr_language: String::new() }
     }
 }
 
@@ -147,6 +149,9 @@ impl Settings {
         if let Some(v) = table.get("sound").and_then(|v| v.as_bool()) {
             s.sound = v;
         }
+        if let Some(v) = table.get("ocr_language").and_then(|v| v.as_str()) {
+            s.ocr_language = v.trim().to_string();
+        }
         Ok(s)
     }
 
@@ -161,6 +166,7 @@ impl Settings {
         t.insert("start_with_windows".into(), self.start_with_windows.into());
         t.insert("after_snip".into(), self.after_snip.code().into());
         t.insert("sound".into(), self.sound.into());
+        t.insert("ocr_language".into(), self.ocr_language.clone().into());
         t.to_string()
     }
 
@@ -261,7 +267,7 @@ mod tests {
 
     #[test]
     fn it_round_trips() {
-        let s = Settings { save_dir: r"D:\shots".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows, sound: false };
+        let s = Settings { save_dir: r"D:\shots".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows, sound: false, ocr_language: "en-US".into() };
         assert_eq!(Settings::parse(&s.to_toml()).unwrap(), s);
     }
 

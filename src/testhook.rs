@@ -36,6 +36,7 @@ pub enum Step {
     Colour(Color),
     Size(usize),
     Censor(CensorMode),
+    Ocr,
 }
 
 fn tool_named(n: &str) -> Option<Tool> {
@@ -95,6 +96,7 @@ pub fn parse(text: &str) -> Vec<Step> {
                 ("newline", _) => Some(Step::Command(Command::Newline)),
                 ("copy", _) => Some(Step::Command(Command::Copy)),
                 ("save", _) => Some(Step::Command(Command::Save)),
+                ("ocr", _) => Some(Step::Ocr),
                 _ => None,
             }
         })

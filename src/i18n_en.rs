@@ -38,7 +38,17 @@ pub const EN: &[(&str, &str)] = &[
     ("Copy (Ctrl+C)", "Copy (Ctrl+C)"),
     ("Copy and save (Ctrl+S)", "Copy and save (Ctrl+S)"),
     ("Pin to the screen", "Pin to the screen"),
+    ("Recognize text (OCR)", "Recognize text (OCR)"),
     ("Close (Esc)", "Close (Esc)"),
+    // the OCR preview window
+    ("Recognized text", "Recognized text"),
+    ("Recognizing text…", "Recognizing text…"),
+    ("No text found", "No text found"),
+    ("System", "System"),
+    ("Copy text", "Copy text"),
+    ("Text copied to clipboard", "Text copied to clipboard"),
+    ("Save .txt…", "Save .txt…"),
+    ("No Windows OCR language packs are installed", "No Windows OCR language packs are installed"),
     // the notice
     ("Copied to the clipboard", "Copied to the clipboard"),
     ("Copied to the clipboard and saved", "Copied to the clipboard and saved"),

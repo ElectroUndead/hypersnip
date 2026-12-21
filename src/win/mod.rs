@@ -5,6 +5,7 @@ pub mod activator;
 pub mod autostart;
 pub mod known;
 pub mod monitors;
+pub mod ocr;
 pub mod registry;
 pub mod single;
 pub mod sound;

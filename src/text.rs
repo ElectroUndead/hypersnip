@@ -218,6 +218,38 @@ pub fn save_tip() -> &'static str {
 pub fn pin() -> &'static str {
     t!("Pin to the screen")
 }
+pub fn ocr_tip() -> &'static str {
+    t!("Recognize text (OCR)")
+}
 pub fn close_tip() -> &'static str {
     t!("Close (Esc)")
+}
+
+// The OCR preview window
+pub fn ocr_title() -> &'static str {
+    t!("Recognized text")
+}
+pub fn ocr_running() -> &'static str {
+    t!("Recognizing text…")
+}
+pub fn ocr_empty() -> &'static str {
+    t!("No text found")
+}
+pub fn ocr_system_lang() -> &'static str {
+    t!("System")
+}
+pub fn ocr_copy() -> &'static str {
+    t!("Copy text")
+}
+pub fn ocr_copied() -> &'static str {
+    t!("Text copied to clipboard")
+}
+pub fn ocr_save_txt() -> &'static str {
+    t!("Save .txt…")
+}
+pub fn ocr_saved() -> &'static str {
+    t!("Saved")
+}
+pub fn ocr_no_languages() -> &'static str {
+    t!("No Windows OCR language packs are installed")
 }
