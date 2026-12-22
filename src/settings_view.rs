@@ -306,7 +306,10 @@ fn row(label: &'static str, hint: Option<&'static str>, look: &Look, control: im
         .justify_between()
         .p(px(14.))
         .rounded(px(8.))
-        .bg(p.card_bg)
+        // a see-through wash and a hairline, as rustyfiles' Settings cards: the glass (or Mica) shows through instead of a solid slab
+        .bg(p.hover)
+        .border_1()
+        .border_color(p.border)
         .child(
             v_flex()
                 .flex_1()
