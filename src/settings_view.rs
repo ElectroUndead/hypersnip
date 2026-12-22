@@ -346,6 +346,7 @@ impl Render for SettingsView {
             s.hotkey.clone().into()
         };
         let capturing = self.capturing;
+        let print_screen = Hotkey::parse(&s.hotkey).is_some_and(|h| h.vk == hotkey::VK_SNAPSHOT);
         let focus = self.focus.clone();
         let hotkey_field = h_flex()
             .gap(px(6.))
@@ -362,6 +363,22 @@ impl Render for SettingsView {
                         cx.notify();
                     })),
             )
+            // Print Screen cannot be pressed into the field (Windows hands programs only its release): it has a button of its own
+            .when(capturing, |d| {
+                d.child(chip("hotkey-prtsc", text::print_screen(), false, &look)
+                    // (the window's own mouse-down ends the wait, which would take this button away before its click)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                    this.capturing = false;
+                    this.change(cx, |s| s.hotkey = Hotkey { mods: 0, vk: hotkey::VK_SNAPSHOT }.text());
+                    crate::hotkey_changed(cx);
+                })))
+            })
+            .when(print_screen && !capturing, |d| {
+                d.child(chip("hotkey-winsetting", text::windows_setting(), false, &look).on_click(cx.listener(|_, _, _, cx| {
+                    cx.open_url("ms-settings:easeofaccess-keyboard");
+                })))
+            })
             .when(!s.hotkey.is_empty() && !capturing, |d| {
                 d.child(chip("hotkey-clear", text::clear(), false, &look).on_click(cx.listener(|this, _, _, cx| {
                     this.change(cx, |s| s.hotkey.clear());
@@ -426,7 +443,13 @@ impl Render for SettingsView {
                     .when(s.format == Format::Jpeg, |d| d.child(row(text::jpeg_quality(), None, &look, quality)))
                     .child(row(
                         text::hotkey(),
-                        Some(if !s.hotkey.is_empty() && !registered && !capturing { text::hotkey_taken() } else { text::hotkey_hint() }),
+                        Some(if !s.hotkey.is_empty() && !registered && !capturing {
+                            text::hotkey_taken()
+                        } else if print_screen && !capturing {
+                            text::hotkey_print_screen_hint()
+                        } else {
+                            text::hotkey_hint()
+                        }),
                         &look,
                         hotkey_field,
                     ))

@@ -432,6 +432,24 @@
   "en": "Clear"
  },
  {
+  "id": "23a3250c",
+  "key": "Print Screen",
+  "tr": "Print Screen",
+  "en": "Print Screen"
+ },
+ {
+  "id": "f2cde895",
+  "key": "Windows also uses Print Screen for its own screen capture. Turn off “Use the Print screen key to open screen capture” in Windows Settings > Accessibility > Keyboard so the key comes to hypersnip",
+  "tr": "Windows also uses Print Screen for its own screen capture. Turn off “Use the Print screen key to open screen capture” in Windows Settings > Accessibility > Keyboard so the key comes to hypersnip",
+  "en": "Windows also uses Print Screen for its own screen capture. Turn off “Use the Print screen key to open screen capture” in Windows Settings > Accessibility > Keyboard so the key comes to hypersnip"
+ },
+ {
+  "id": "7ecc51cc",
+  "key": "Open Windows setting",
+  "tr": "Open Windows setting",
+  "en": "Open Windows setting"
+ },
+ {
   "id": "bf2098b8",
   "key": "Start with Windows",
   "tr": "Start with Windows",

@@ -142,6 +142,17 @@ pub fn hotkey_hint() -> &'static str {
 pub fn hotkey_taken() -> &'static str {
     t!("Another program has this shortcut")
 }
+/// The button beside the waiting shortcut field: Print Screen never reaches the field as a key press (Windows hands programs only
+/// its release, and the toolkit has no name for the key), so it is chosen with a button.
+pub fn print_screen() -> &'static str {
+    t!("Print Screen")
+}
+pub fn hotkey_print_screen_hint() -> &'static str {
+    t!("Windows also uses Print Screen for its own screen capture. Turn off “Use the Print screen key to open screen capture” in Windows Settings > Accessibility > Keyboard so the key comes to hypersnip")
+}
+pub fn windows_setting() -> &'static str {
+    t!("Open Windows setting")
+}
 pub fn clear() -> &'static str {
     t!("Clear")
 }

@@ -6,6 +6,8 @@ pub const ALT: u32 = 0x1;
 pub const CTRL: u32 = 0x2;
 pub const SHIFT: u32 = 0x4;
 pub const WIN: u32 = 0x8;
+/// Print Screen's virtual-key code.
+pub const VK_SNAPSHOT: u32 = 0x2C;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hotkey {
