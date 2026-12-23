@@ -112,10 +112,21 @@ pub fn render(frame: &mut Frame, origin: (i32, i32), items: &[Item]) -> bool {
             }
             Kind::Pencil(v) => stroke_points(&mut pm, v.iter().map(|p| local(*p)).collect(), it.width, &paint(it.color, 1.0, true)),
             Kind::Marker(v) => stroke_points(&mut pm, v.iter().map(|p| local(*p)).collect(), it.width * MARKER_FACTOR, &paint(it.color, MARKER_ALPHA, true)),
-            Kind::Number { at, n } => {
+            Kind::Number { at, n, label, label_ext } => {
                 let c = local(*at);
+                let pill = model::step_label_pill(*at, it.width, label, *label_ext, false);
                 let mut pb = PathBuilder::new();
-                pb.push_circle(c.0, c.1, it.width);
+                if let Some(pill) = pill {
+                    let pr = local_rect(&pill);
+                    let r = it.width;
+                    pb.push_circle(c.0, c.1, r);
+                    pb.push_circle(pr.r - r, c.1, r);
+                    if let Some(mid) = tiny_skia::Rect::from_ltrb(c.0, pr.t, pr.r - r, pr.b) {
+                        pb.push_rect(mid);
+                    }
+                } else {
+                    pb.push_circle(c.0, c.1, it.width);
+                }
                 if let Some(path) = pb.finish() {
                     pm.fill_path(&path, &paint(it.color, 1.0, true), FillRule::Winding, Transform::identity(), None);
                 }
@@ -125,6 +136,14 @@ pub fn render(frame: &mut Frame, origin: (i32, i32), items: &[Item]) -> bool {
                     let tw = gdi_text::measure(&n.to_string(), it.width * 1.15).unwrap_or(mw);
                     let (x, y) = ((c.0 - tw / 2.0).round() as i32, (c.1 - mh / 2.0 + 1.0).round() as i32);
                     blend_mask(&mut pm, &mask, (x, y), it.color.contrast());
+                }
+                if pill.is_some() && !label.is_empty() {
+                    let font = model::step_label_font(it.width);
+                    if let Some(mask) = gdi_text::render(label, font) {
+                        let lx = c.0 + it.width + it.width * 0.35;
+                        let ly = c.1 - mask.h as f32 / 2.0 + 1.0;
+                        blend_mask(&mut pm, &mask, (lx.round() as i32, ly.round() as i32), it.color.contrast());
+                    }
                 }
             }
             Kind::Text { at, text, .. } => {
@@ -302,7 +321,7 @@ mod tests {
     fn a_numbered_marker_is_a_disc_with_its_digit_in_the_contrasting_colour() {
         let mut d = doc();
         d.color = Color(0xE5, 0x48, 0x4D);
-        let it = item(&mut d, Tool::Number, Kind::Number { at: (100.0, 100.0), n: 7 }, 20.0);
+        let it = item(&mut d, Tool::Number, Kind::Number { at: (100.0, 100.0), n: 7, label: String::new(), label_ext: (0.0, 0.0) }, 20.0);
         let mut f = flat(200, 200, [255, 255, 255]);
         render(&mut f, (0, 0), &[it]);
         assert_eq!(at(&f, 100 - 17, 100), [0x4D, 0x48, 0xE5], "the disc's own colour near its edge");
@@ -354,5 +373,27 @@ mod tests {
         let before = f.clone();
         assert!(render(&mut f, (0, 0), &[]));
         assert_eq!(f, before);
+    }
+
+    #[test]
+    fn a_numbered_marker_with_a_label_draws_a_pill_and_contrasting_label_text() {
+        let mut d = doc();
+        d.color = Color(0xE5, 0x48, 0x4D);
+        let label = "Open".to_string();
+        let r = 16.0;
+        let ext = model::text_extent(&label, model::step_label_font(r));
+        let it = item(&mut d, Tool::Number, Kind::Number { at: (40.0, 100.0), n: 2, label: label.clone(), label_ext: ext }, r);
+        let mut f = flat(200, 200, [255, 255, 255]);
+        render(&mut f, (0, 0), &[it]);
+        // inside the pill to the right of the disc: red fill
+        assert_eq!(at(&f, 40 + 20, 100 - 12), [0x4D, 0x48, 0xE5], "pill body is marker colour");
+        // contrasting white pixels for the label text to the right of the disc
+        let white_label = (88..112)
+            .flat_map(|y| (60..130).map(move |x| (x, y)))
+            .filter(|&(x, y)| at(&f, x, y) == [255, 255, 255])
+            .count();
+        assert!(white_label > 10, "label has {white_label} contrasting white pixels");
+        // far right outside the pill is untouched background
+        assert_eq!(at(&f, 190, 100), [255, 255, 255]);
     }
 }
