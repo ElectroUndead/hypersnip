@@ -39,6 +39,7 @@ pub enum Step {
     /// The toolbar's GIF switch.
     Gif,
     ConnectSteps(bool),
+    Pin,
 }
 
 fn tool_named(n: &str) -> Option<Tool> {
@@ -100,6 +101,7 @@ pub fn parse(text: &str) -> Vec<Step> {
                 ("newline", _) => Some(Step::Command(Command::Newline)),
                 ("copy", _) => Some(Step::Command(Command::Copy)),
                 ("save", _) => Some(Step::Command(Command::Save)),
+                ("pin", _) => Some(Step::Pin),
                 _ => None,
             }
         })

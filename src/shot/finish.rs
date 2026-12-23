@@ -146,6 +146,16 @@ impl ClipApi for NullClipboard {
     fn close(&mut self) {}
 }
 
+/// Crops `region` from `sources` and rasterises `items` onto it (used by Pin to open a floating window).
+pub fn crop_annotated(sources: &[Source], region: Rect, items: &[Item], connect_steps: bool) -> Option<crate::snip::frame::Frame> {
+    let parts: Vec<Part<'_>> = sources.iter().map(Source::part).collect();
+    let mut frame = crop_parts(&parts, region)?;
+    if !crate::annot::raster::render(&mut frame, (region.left, region.top), items, connect_steps) {
+        log::warn!("snip: the annotations could not be drawn; pinning without them");
+    }
+    Some(frame)
+}
+
 /// The real thing, for a thread of its own: the clipboard, the folder and the clock are the system's.
 pub fn run(sources: &[Source], region: Rect, items: &[Item], connect_steps: bool, settings: &Settings, out: &Output) -> Made {
     let parts: Vec<Part<'_>> = sources.iter().map(Source::part).collect();
