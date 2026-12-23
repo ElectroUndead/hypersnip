@@ -18,7 +18,7 @@ use crate::hotkey::{self, Hotkey};
 use crate::look::{self, Look};
 use crate::settings::{self, AfterSnip, Format, Settings};
 use crate::text;
-use crate::win::autostart;
+use crate::win::{autostart, hotkey_host};
 
 pub const WIDTH: f32 = 540.0;
 pub const HEIGHT: f32 = 720.0;
@@ -234,6 +234,44 @@ impl SettingsView {
         .detach();
     }
 
+    fn apply_captured(&mut self, hotkey: Hotkey, cx: &mut Context<Self>) {
+        let text = hotkey.text();
+        // (a letter alone would take that letter away from typing: it is not a hotkey, and the field keeps waiting)
+        if Hotkey::parse(&text).is_none() {
+            return;
+        }
+        self.capturing = false;
+        self.change(cx, |s| s.hotkey = text);
+        crate::hotkey_changed(cx);
+    }
+
+    fn start_capturing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.capturing = true;
+        self.focus.focus(window, cx);
+        hotkey_host::clear_polled_keys();
+        cx.notify();
+        // GPUI on Windows does not emit KeyDownEvent for PrintScreen, ScrollLock, or Pause, so poll them while capturing.
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(30)).await;
+                let keep_going = this.update(cx, |this, cx| {
+                    if !this.capturing {
+                        return false;
+                    }
+                    if let Some(hotkey) = hotkey_host::poll_hotkey() {
+                        this.apply_captured(hotkey, cx);
+                        return false;
+                    }
+                    true
+                });
+                if !matches!(keep_going, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     fn key_pressed(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
         if !self.capturing {
             return;
@@ -252,14 +290,7 @@ impl SettingsView {
                 mods |= bit;
             }
         }
-        let text = Hotkey { mods, vk }.text();
-        // (a letter alone would take that letter away from typing: it is not a hotkey, and the field keeps waiting)
-        if Hotkey::parse(&text).is_none() {
-            return;
-        }
-        self.capturing = false;
-        self.change(cx, |s| s.hotkey = text);
-        crate::hotkey_changed(cx);
+        self.apply_captured(Hotkey { mods, vk }, cx);
     }
 }
 
@@ -361,12 +392,10 @@ impl Render for SettingsView {
                     .justify_center()
                     .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| this.key_pressed(ev, cx)))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.capturing = true;
-                        this.focus.focus(window, cx);
-                        cx.notify();
+                        this.start_capturing(window, cx);
                     })),
             )
-            // Print Screen cannot be pressed into the field (Windows hands programs only its release): it has a button of its own
+            // Print Screen reaches the field only through polling (Windows hands programs only its release): the button picks it too
             .when(capturing, |d| {
                 d.child(chip("hotkey-prtsc", text::print_screen(), false, &look)
                     // (the window's own mouse-down ends the wait, which would take this button away before its click)
@@ -444,6 +473,12 @@ impl Render for SettingsView {
                             chip(("gif-length", n as usize), text::seconds(u32::from(n)), s.gif_seconds == n, &look)
                                 .on_click(cx.listener(move |this, _, _, cx| this.change(cx, |s| s.gif_seconds = n)))
                         })),
+                    ))
+                    .child(row(
+                        text::auto_ocr(),
+                        Some(text::auto_ocr_hint()),
+                        &look,
+                        switch("auto_ocr", s.auto_ocr, &look, cx, |this, cx| this.change(cx, |s| s.auto_ocr = !s.auto_ocr)),
                     ))
                     .child(row(
                         text::after_snip(),

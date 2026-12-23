@@ -50,7 +50,9 @@ mod annotate;
 mod bar;
 mod finish;
 mod notice;
+mod ocr_view;
 mod overlay;
+mod pin;
 pub mod plan;
 mod recording;
 mod toolbar;
@@ -73,7 +75,9 @@ use annot_bar::{AnnotBarView, BarAction};
 use annotate::Annot;
 use finish::{Output, Source};
 use notice::NoticeView;
+use ocr_view::OcrView;
 use overlay::OverlayView;
+use pin::PinView;
 use toolbar::ToolbarView;
 
 
@@ -87,6 +91,8 @@ static STANDALONE: AtomicBool = AtomicBool::new(false);
 static END_WHEN_IDLE: AtomicBool = AtomicBool::new(false);
 /// Snips that wait out their delay (a timer is not a window or a thread, and must not be ended under).
 static DELAYED: AtomicUsize = AtomicUsize::new(0);
+/// Pinned screenshot windows currently open on the desktop.
+static PINNED: AtomicUsize = AtomicUsize::new(0);
 
 /// What the overlay's windows share: the model (the mode, the drag, the highlight) and the pictures.
 pub struct State {
@@ -131,6 +137,14 @@ struct NoticeHost {
 
 impl Global for NoticeHost {}
 
+/// The OCR preview window that is up.
+struct OcrHost {
+    handle: WindowHandle<OcrView>,
+    view: EntityId,
+}
+
+impl Global for OcrHost {}
+
 /// The window's own handle (0 when it has none).
 pub(crate) fn hwnd_of(window: &Window) -> isize {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -144,10 +158,17 @@ pub(crate) fn hwnd_of(window: &Window) -> isize {
 fn ended(cx: &mut App) {
     if (STANDALONE.load(Ordering::Relaxed) || END_WHEN_IDLE.load(Ordering::Relaxed))
         && DELAYED.load(Ordering::Relaxed) == 0
+        && PINNED.load(Ordering::Relaxed) == 0
+        && !cx.has_global::<OcrHost>()
         && plan::nothing_left(CAPTURING.load(Ordering::Relaxed), WORKING.load(Ordering::Relaxed), cx.has_global::<Session>(), cx.has_global::<NoticeHost>())
     {
         cx.quit();
     }
+}
+
+pub(super) fn pin_closed(cx: &mut App) {
+    PINNED.fetch_sub(1, Ordering::Relaxed);
+    ended(cx);
 }
 
 /// Work that has to finish whatever becomes of the windows (a write to the disk) is counted from here...
@@ -635,6 +656,16 @@ pub(crate) fn test_step(step: crate::testhook::Step, cx: &mut App) {
         Step::Colour(c) => annot_do(BarAction::Colour(c), cx),
         Step::Size(ix) => annot_do(BarAction::Size(ix), cx),
         Step::Censor(m) => annot_do(BarAction::Censor(m), cx),
+        Step::ConnectSteps(on) => {
+            state.update(cx, |s, cx| {
+                if let Some(a) = s.annot.as_mut() {
+                    a.doc.set_connect_steps(on);
+                }
+                cx.notify();
+            });
+        }
+        Step::Pin => annot_do(BarAction::Pin, cx),
+        Step::Ocr => annot_do(BarAction::Ocr, cx),
     }
 }
 
@@ -811,6 +842,8 @@ enum Finish {
     CopyOnly,
     /// Ctrl+S and the Save button: copy and save.
     Save,
+    /// The Save As button: copy and ask for a folder/file path on the fly.
+    SaveAs,
 }
 
 /// A command of the session, from a key, a button or the test script.
@@ -883,12 +916,10 @@ pub(crate) fn annot_do(action: BarAction, cx: &mut App) {
         BarAction::Redo => annot_command(Command::Redo, cx),
         BarAction::Copy => annot_command(Command::Copy, cx),
         BarAction::Save => annot_command(Command::Save, cx),
+        BarAction::SaveAs => finish_annot(Finish::SaveAs, cx),
         BarAction::Close => cancel(cx),
-        BarAction::Pin => {
-            // The hook for step 1c (pin to the screen): until it exists the button copies, so that a click is never silent.
-            log::info!("snip: pin is not built yet; copying");
-            annot_command(Command::Copy, cx);
-        }
+        BarAction::Pin => pin_annot(cx),
+        BarAction::Ocr => run_ocr_annot(cx),
         BarAction::Colour(c) => {
             state.update(cx, |s, cx| {
                 if let Some(a) = s.annot.as_mut() {
@@ -918,6 +949,15 @@ pub(crate) fn annot_do(action: BarAction, cx: &mut App) {
             });
             annot_after(cx);
         }
+        BarAction::ToggleConnectSteps => {
+            state.update(cx, |s, cx| {
+                if let Some(a) = s.annot.as_mut() {
+                    a.doc.toggle_connect_steps();
+                }
+                cx.notify();
+            });
+            annot_after(cx);
+        }
     }
 }
 
@@ -928,15 +968,78 @@ fn finish_annot(how: Finish, cx: &mut App) {
         let a = s.annot.as_mut()?;
         a.doc.finish_edit();
         a.gesture.abort(&mut a.doc);
-        Some((a.doc.sel, a.doc.items.clone()))
+        Some((a.doc.sel, a.doc.items.clone(), a.doc.connect_steps))
     });
-    let Some((region, items)) = taken else { return };
-    let autosave = match how {
-        Finish::Default => None,
-        Finish::CopyOnly => Some(false),
-        Finish::Save => Some(true),
+    let Some((region, items, connect_steps)) = taken else { return };
+    let (autosave, save_as) = match how {
+        Finish::Default => (None, false),
+        Finish::CopyOnly => (Some(false), false),
+        Finish::Save => (Some(true), false),
+        Finish::SaveAs => (Some(false), true),
     };
-    take_items(region, items, autosave, cx);
+    take_items(region, items, connect_steps, autosave, save_as, cx);
+}
+
+/// Pins the annotated region as a borderless always-on-top window on the desktop.
+fn pin_annot(cx: &mut App) {
+    let Some(state) = cx.try_global::<Session>().map(|s| s.state.clone()) else { return };
+    let taken = state.update(cx, |s, _| {
+        let a = s.annot.as_mut()?;
+        a.doc.finish_edit();
+        a.gesture.abort(&mut a.doc);
+        Some((a.doc.sel, a.doc.items.clone(), a.doc.connect_steps))
+    });
+    let Some((region, items, connect_steps)) = taken else { return };
+    let Some(session) = close_session(cx) else { return };
+    let (sources, monitors) = {
+        let st = session.state.read(cx);
+        (st.sources.clone(), st.model.monitors().to_vec())
+    };
+    drop(session);
+    let on = plan::notice_monitor(&region, &monitors);
+    work_begin();
+    let (tx, rx) = futures::channel::oneshot::channel();
+    let spawned = std::thread::Builder::new().name("hypersnip-pin".into()).spawn(move || {
+        let frame = finish::crop_annotated(&sources, region, &items, connect_steps);
+        drop(sources);
+        let _ = tx.send(frame);
+    });
+    if let Err(e) = spawned {
+        log::warn!("snip: the pin thread could not be started: {e}");
+        return work_end(cx);
+    }
+    cx.spawn(async move |cx| {
+        let frame = rx.await;
+        cx.update(|cx| {
+            WORKING.fetch_sub(1, Ordering::Relaxed);
+            match frame {
+                Ok(Some(f)) => open_pin(f, region, on, &monitors, cx),
+                _ => ended(cx),
+            }
+        });
+    })
+    .detach();
+}
+
+fn open_pin(frame: crate::snip::frame::Frame, region: Rect, on: usize, monitors: &[Monitor], cx: &mut App) {
+    let Some(m) = monitors.get(on) else { return ended(cx) };
+    let (width, height) = (frame.width, frame.height);
+    let Some(src) = Source::from_frame(region, frame) else { return ended(cx) };
+    let image = src.image;
+    let infos = crate::win::monitors::list();
+    let (x, y, w, h) = crate::win::monitors::logical_bounds(region, m.scale);
+    let opts = hidden_popup(x, y, w, h, display_of(m, &infos, cx), WindowBackgroundAppearance::Opaque);
+    PINNED.fetch_add(1, Ordering::Relaxed);
+    let handle = match cx.open_window_sync(opts, move |_window, cx| cx.new(|cx| PinView::new(image, width, height, cx))) {
+        Ok(h) => h,
+        Err(e) => {
+            PINNED.fetch_sub(1, Ordering::Relaxed);
+            log::warn!("snip: the pinned window could not be made: {e:#}");
+            return ended(cx);
+        }
+    };
+    let Ok(hwnd) = handle.update(cx, |_, window, _| hwnd_of(window)) else { return };
+    pin::place_pinned(hwnd, region);
 }
 
 /// The overlay's windows close and the session ends. Returns what it held, so that the caller can still use its state.
@@ -1013,12 +1116,13 @@ pub(crate) fn ui_font(cx: &App) -> gpui::SharedString {
 
 /// The user took `region` (device px of the virtual screen) as it is: the overlay goes away at once and the rest happens on a thread.
 fn take(region: Rect, cx: &mut App) {
-    take_items(region, Vec::new(), None, cx);
+    take_items(region, Vec::new(), false, None, false, cx);
 }
 
 /// The snip is finished: `region` with `items` drawn on it. `autosave`: `Some` overrides the setting that saves every snip (Ctrl+C
-/// copies only, Ctrl+S saves too; Enter leaves it to the setting).
-fn take_items(region: Rect, items: Vec<Item>, autosave: Option<bool>, cx: &mut App) {
+/// copies only, Ctrl+S saves too; Enter leaves it to the setting). When `save_as` is true, opens the native Save As dialog so the user
+/// can pick any folder on the fly without changing the default save directory.
+fn take_items(region: Rect, items: Vec<Item>, connect_steps: bool, autosave: Option<bool>, save_as: bool, cx: &mut App) {
     let Some(session) = close_session(cx) else { return };
     let (sources, monitors) = {
         let st = session.state.read(cx);
@@ -1035,13 +1139,36 @@ fn take_items(region: Rect, items: Vec<Item>, autosave: Option<bool>, cx: &mut A
         settings.autosave = save;
     }
     let out = Output::of(&settings);
+    let auto_ocr = settings.auto_ocr;
     work_begin();
     let (tx, rx) = futures::channel::oneshot::channel();
     let spawned = std::thread::Builder::new().name("hypersnip-copy".into()).spawn(move || {
-        let made = finish::run(&sources, region, &items, &settings, &out);
+        let ocr_frame = if auto_ocr {
+            let parts: Vec<crate::snip::frame::Part<'_>> = sources.iter().map(Source::part).collect();
+            crate::snip::frame::crop_parts(&parts, region).map(|mut frame| {
+                let _ = crate::annot::raster::render(&mut frame, (region.left, region.top), &items, connect_steps);
+                std::sync::Arc::new(frame)
+            })
+        } else {
+            None
+        };
+        let mut made = finish::run(&sources, region, &items, connect_steps, &settings, &out);
         // (the pictures go with this thread: the memory is back before the notice has been read)
         drop(sources);
-        let _ = tx.send(made);
+        let mut picked_dir = None;
+        if save_as && let Some(f) = &made.file {
+            let default_name = crate::snip::save::file_name(&out.stem, f.ext, &crate::snip::save::local_time());
+            if let Some(path) = crate::win::dialog::save_as(settings.save_as_initial_dir().as_deref(), &default_name, f.ext) {
+                let res = crate::snip::save::write_to_path(&path, &f.bytes).map_err(|e| e.to_string());
+                if let Ok(ref saved_path) = res
+                    && let Some(parent) = saved_path.parent().filter(|p| !p.as_os_str().is_empty())
+                {
+                    picked_dir = Some(parent.to_string_lossy().into_owned());
+                }
+                made.outcome.saved = Some(res);
+            }
+        }
+        let _ = tx.send((made, picked_dir, ocr_frame));
     });
     if let Err(e) = spawned {
         // (the failure notice first: a `--snip` process ends when nothing is left, and the notice is what is left)
@@ -1051,10 +1178,31 @@ fn take_items(region: Rect, items: Vec<Item>, autosave: Option<bool>, cx: &mut A
     cx.spawn(async move |cx| {
         let made = rx.await;
         cx.update(|cx| match made {
-            Ok(m) => after_snip(m, on, monitors, cx),
+            Ok((m, picked_dir, ocr_frame)) => {
+                if let Some(frame) = ocr_frame {
+                    open_ocr(frame, cx);
+                }
+                if let Some(dir) = picked_dir
+                    && let Some(updated) = cx.try_global::<Settings>().map(|s| {
+                        let mut next = s.clone();
+                        next.last_save_as_dir = dir;
+                        next
+                    })
+                {
+                    cx.set_global(updated.clone());
+                    cx.background_executor()
+                        .spawn(async move {
+                            if let Err(e) = crate::settings::save(&updated) {
+                                log::warn!("the settings could not be written: {e}");
+                            }
+                        })
+                        .detach();
+                }
+                after_snip(m, on, monitors, cx);
+            }
             Err(_) => {
                 WORKING.fetch_sub(1, Ordering::Relaxed);
-                ended(cx)
+                ended(cx);
             }
         });
     })
@@ -1218,6 +1366,81 @@ fn close_notice_window(cx: &mut App) {
 /// The notice goes (its time is over, or its close button).
 fn close_notice(cx: &mut App) {
     close_notice_window(cx);
+    ended(cx);
+}
+
+/// Crops the annotated region on a worker thread and opens the OCR preview window with the recognized text.
+fn run_ocr_annot(cx: &mut App) {
+    let Some(state) = cx.try_global::<Session>().map(|s| s.state.clone()) else { return };
+    let taken = state.update(cx, |s, _| {
+        let a = s.annot.as_mut()?;
+        a.doc.finish_edit();
+        a.gesture.abort(&mut a.doc);
+        Some((a.doc.sel, a.doc.items.clone(), a.doc.connect_steps))
+    });
+    let Some((region, items, connect_steps)) = taken else { return };
+    let Some(session) = close_session(cx) else { return };
+    let sources = session.state.read(cx).sources.clone();
+    drop(session);
+
+    work_begin();
+    let (tx, rx) = futures::channel::oneshot::channel();
+    let spawned = std::thread::Builder::new().name("hypersnip-ocr-crop".into()).spawn(move || {
+        let parts: Vec<crate::snip::frame::Part<'_>> = sources.iter().map(Source::part).collect();
+        let cropped = crate::snip::frame::crop_parts(&parts, region).map(|mut frame| {
+            if !crate::annot::raster::render(&mut frame, (region.left, region.top), &items, connect_steps) {
+                log::warn!("snip: annotations could not be drawn before OCR");
+            }
+            std::sync::Arc::new(frame)
+        });
+        drop(sources);
+        let _ = tx.send(cropped);
+    });
+    if let Err(e) = spawned {
+        log::warn!("snip: the OCR crop thread could not be started: {e}");
+        return work_end(cx);
+    }
+    cx.spawn(async move |cx| {
+        let res = rx.await;
+        cx.update(|cx| {
+            if let Ok(Some(frame)) = res {
+                open_ocr(frame, cx);
+            }
+            work_end(cx);
+        });
+    })
+    .detach();
+}
+
+fn open_ocr(frame: std::sync::Arc<crate::snip::frame::Frame>, cx: &mut App) {
+    use gpui_kit::component::TitleBar;
+    if let Some(old) = cx.try_global::<OcrHost>().map(|h| h.handle) {
+        let _ = old.update(cx, |_, window, _| window.remove_window());
+        cx.remove_global::<OcrHost>();
+    }
+    let base = TitleBar::window_options();
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(ocr_view::WIDTH), px(ocr_view::HEIGHT)), cx))),
+        window_min_size: Some(size(px(360.0), px(260.0))),
+        titlebar: base.titlebar.map(|t| TitlebarOptions { title: Some(crate::text::ocr_title().into()), ..t }),
+        ..base
+    };
+    match cx.open_window_sync(options, move |window, cx| cx.new(|cx| OcrView::new(frame, window, cx))) {
+        Ok(handle) => {
+            if let Ok(view) = handle.entity(cx) {
+                cx.set_global(OcrHost { handle, view: view.entity_id() });
+            }
+            cx.activate(true);
+        }
+        Err(e) => log::warn!("snip: the OCR window could not be made: {e:#}"),
+    }
+}
+
+/// The preview `view` is gone. A window that another snip's preview replaced must not take that newer one's entry with it.
+pub(crate) fn ocr_closed(view: EntityId, cx: &mut App) {
+    if cx.try_global::<OcrHost>().is_some_and(|h| h.view == view) {
+        cx.remove_global::<OcrHost>();
+    }
     ended(cx);
 }
 

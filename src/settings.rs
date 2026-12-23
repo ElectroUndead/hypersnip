@@ -85,6 +85,8 @@ impl AfterSnip {
 pub struct Settings {
     /// Where snips are saved; empty is `Pictures\Screenshots`.
     pub save_dir: String,
+    /// Last folder picked in the "Save As" dialog; empty falls back to `save_folder()`.
+    pub last_save_as_dir: String,
     /// Save every snip without asking (the notice's Save button is then not offered).
     pub autosave: bool,
     /// A region is copied as soon as it is drawn, with no annotation step (the way Snipping Tool's Win+Shift+S works). Off: the
@@ -104,13 +106,31 @@ pub struct Settings {
     /// How long the toolbar's GIF recording runs, seconds (`snip::gif::MIN_SECONDS` to `MAX_SECONDS`); its Stop button ends it
     /// sooner.
     pub gif_seconds: u8,
+    /// BCP-47 tag for Windows OCR (`en-US`, `ru`, ...); empty uses the user's Windows profile languages.
+    pub ocr_language: String,
+    /// Open the OCR preview automatically after each snip (off by default).
+    pub auto_ocr: bool,
 }
 
 pub const DEFAULT_QUALITY: u8 = 90;
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { save_dir: String::new(), autosave: false, instant: false, format: Format::Png, quality: DEFAULT_QUALITY, hotkey: String::new(), start_with_windows: false, after_snip: AfterSnip::Notice, sound: true, gif_seconds: 5 }
+        Settings {
+            save_dir: String::new(),
+            last_save_as_dir: String::new(),
+            autosave: false,
+            instant: false,
+            format: Format::Png,
+            quality: DEFAULT_QUALITY,
+            hotkey: String::new(),
+            start_with_windows: false,
+            after_snip: AfterSnip::Notice,
+            sound: true,
+            gif_seconds: 5,
+            ocr_language: String::new(),
+            auto_ocr: false,
+        }
     }
 }
 
@@ -122,6 +142,9 @@ impl Settings {
         let mut s = Settings::default();
         if let Some(v) = table.get("save_dir").and_then(|v| v.as_str()) {
             s.save_dir = v.trim().to_string();
+        }
+        if let Some(v) = table.get("last_save_as_dir").and_then(|v| v.as_str()) {
+            s.last_save_as_dir = v.trim().to_string();
         }
         if let Some(v) = table.get("autosave").and_then(|v| v.as_bool()) {
             s.autosave = v;
@@ -153,12 +176,21 @@ impl Settings {
         if let Some(v) = table.get("gif_seconds").and_then(|v| v.as_integer()) {
             s.gif_seconds = v.clamp(i64::from(crate::snip::gif::MIN_SECONDS), i64::from(crate::snip::gif::MAX_SECONDS)) as u8;
         }
+        if let Some(v) = table.get("ocr_language").and_then(|v| v.as_str()) {
+            s.ocr_language = v.trim().to_string();
+        }
+        if let Some(v) = table.get("auto_ocr").and_then(|v| v.as_bool()) {
+            s.auto_ocr = v;
+        }
         Ok(s)
     }
 
     pub fn to_toml(&self) -> String {
         let mut t = toml::Table::new();
         t.insert("save_dir".into(), self.save_dir.clone().into());
+        if !self.last_save_as_dir.is_empty() {
+            t.insert("last_save_as_dir".into(), self.last_save_as_dir.clone().into());
+        }
         t.insert("autosave".into(), self.autosave.into());
         t.insert("instant".into(), self.instant.into());
         t.insert("format".into(), self.format.code().into());
@@ -168,6 +200,8 @@ impl Settings {
         t.insert("after_snip".into(), self.after_snip.code().into());
         t.insert("sound".into(), self.sound.into());
         t.insert("gif_seconds".into(), i64::from(self.gif_seconds).into());
+        t.insert("ocr_language".into(), self.ocr_language.clone().into());
+        t.insert("auto_ocr".into(), self.auto_ocr.into());
         t.to_string()
     }
 
@@ -177,6 +211,17 @@ impl Settings {
             return Some(PathBuf::from(&self.save_dir));
         }
         crate::snip::save::screenshots_dir()
+    }
+
+    /// Initial folder for the "Save As" dialog: the last picked folder if it still exists, else [`Self::save_folder`].
+    pub fn save_as_initial_dir(&self) -> Option<PathBuf> {
+        if !self.last_save_as_dir.is_empty() {
+            let p = PathBuf::from(&self.last_save_as_dir);
+            if p.is_dir() {
+                return Some(p);
+            }
+        }
+        self.save_folder()
     }
 }
 
@@ -268,7 +313,7 @@ mod tests {
 
     #[test]
     fn it_round_trips() {
-        let s = Settings { save_dir: r"D:\shots".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows, sound: false, gif_seconds: 15 };
+        let s = Settings { save_dir: r"D:\shots".into(), last_save_as_dir: r"E:\other".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows, sound: false, gif_seconds: 15, ocr_language: "en-US".into(), auto_ocr: true };
         assert_eq!(Settings::parse(&s.to_toml()).unwrap(), s);
     }
 
@@ -324,5 +369,17 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "a = 2");
         assert!(!dir.join("settings.toml.tmp").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn last_save_as_dir_round_trips_and_prefers_existing_folder() {
+        let dir = std::env::temp_dir();
+        let s = Settings { last_save_as_dir: dir.to_string_lossy().into_owned(), ..Settings::default() };
+        let parsed = Settings::parse(&s.to_toml()).unwrap();
+        assert_eq!(parsed.last_save_as_dir, s.last_save_as_dir);
+        assert_eq!(parsed.save_as_initial_dir(), Some(dir));
+
+        let missing = Settings { last_save_as_dir: r"Z:\definitely-does-not-exist-hypersnip".into(), save_dir: r"C:\Fallback".into(), ..Settings::default() };
+        assert_eq!(missing.save_as_initial_dir(), Some(PathBuf::from(r"C:\Fallback")));
     }
 }
