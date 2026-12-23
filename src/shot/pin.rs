@@ -110,7 +110,9 @@ impl PinView {
         }
         self.scale = next;
         let (w, h) = scaled_size(self.base_w, self.base_h, self.scale);
-        resize_pinned(super::hwnd_of(window), w, h);
+        // resized from a task: inside this handler the app is held, and the window's new size would never reach the toolkit
+        let hwnd = super::hwnd_of(window);
+        cx.spawn(async move |_, _| resize_pinned(hwnd, w, h)).detach();
         cx.notify();
     }
 }
