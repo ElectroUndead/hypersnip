@@ -401,29 +401,47 @@ pub fn arrow_shape(a: PtF, b: PtF, width: f32) -> ArrowShape {
 /// Connector arrows between consecutive numbered markers (`1 -> 2 -> 3`), trimmed to their circle edges.
 /// Overlapping or nearly-touching circles are skipped.
 pub fn step_connectors(items: &[Item]) -> Vec<(PtF, PtF, Color, f32)> {
-    let mut steps: Vec<(u32, PtF, f32, Color)> = items
+    let mut steps: Vec<(u32, PtF, f32, Color, Option<FRect>)> = items
         .iter()
-        .filter_map(|it| match it.kind {
-            Kind::Number { at, n, .. } => Some((n, at, it.width, it.color)),
+        .filter_map(|it| match &it.kind {
+            Kind::Number { at, n, label, label_ext } => Some((*n, *at, it.width, it.color, step_label_pill(*at, it.width, label, *label_ext, false))),
             _ => None,
         })
         .collect();
     steps.sort_by_key(|s| s.0);
     let mut out = Vec::new();
     for pair in steps.windows(2) {
-        let (_, a_at, a_w, a_col) = pair[0];
-        let (_, b_at, b_w, _) = pair[1];
+        let (_, a_at, a_w, a_col, a_pill) = pair[0];
+        let (_, b_at, b_w, _, b_pill) = pair[1];
         let (dx, dy) = (b_at.0 - a_at.0, b_at.1 - a_at.1);
         let dist = (dx * dx + dy * dy).sqrt();
-        if dist > a_w + b_w + 6.0 {
+        if dist > f32::EPSILON {
             let (ux, uy) = (dx / dist, dy / dist);
-            let start = (a_at.0 + ux * (a_w + 2.0), a_at.1 + uy * (a_w + 2.0));
-            let end = (b_at.0 - ux * (b_w + 2.0), b_at.1 - uy * (b_w + 2.0));
+            // a labeled marker reaches further to its right than its circle: the arrow stops at the pill, not hidden under it
+            let a_out = step_exit(a_at, a_w, a_pill, (ux, uy));
+            let b_out = step_exit(b_at, b_w, b_pill, (-ux, -uy));
+            if dist <= a_out + b_out + 6.0 {
+                continue;
+            }
+            let start = (a_at.0 + ux * (a_out + 2.0), a_at.1 + uy * (a_out + 2.0));
+            let end = (b_at.0 - ux * (b_out + 2.0), b_at.1 - uy * (b_out + 2.0));
             let stroke_w = (a_w * 0.18).max(2.0);
             out.push((start, end, a_col, stroke_w));
         }
     }
     out
+}
+
+/// How far the ray from a marker's centre along the unit vector `dir` stays inside the marker (its circle, or its label pill).
+fn step_exit(at: PtF, radius: f32, pill: Option<FRect>, dir: PtF) -> f32 {
+    match pill {
+        Some(p) if dir.0 > 0.0 => {
+            let side = (p.r - at.0) / dir.0;
+            let cap = if dir.1 == 0.0 { f32::INFINITY } else { radius / dir.1.abs() };
+            side.min(cap).max(radius)
+        }
+        _ => radius,
+    }
 }
 
 /// Splits segment `a -> b` into dash segments of length `dash` separated by `gap`.
@@ -1267,6 +1285,18 @@ mod tests {
             mk(2, (130.0, 100.0), 2, 15.0, Color(255, 0, 0)),
         ];
         assert!(step_connectors(&close).is_empty());
+    }
+
+    #[test]
+    fn a_step_connector_stops_at_a_labeled_markers_pill() {
+        let labeled = Kind::Number { at: (100.0, 100.0), n: 1, label: "Open".into(), label_ext: (40.0, 16.0) };
+        let plain = Kind::Number { at: (300.0, 100.0), n: 2, label: String::new(), label_ext: (0.0, 0.0) };
+        let mk = |id, kind| Item { id, kind, color: Color(255, 0, 0), width: 15.0 };
+        let pill = step_label_pill((100.0, 100.0), 15.0, "Open", (40.0, 16.0), false).unwrap();
+        let conns = step_connectors(&[mk(1, labeled), mk(2, plain)]);
+        assert_eq!(conns.len(), 1);
+        assert!((conns[0].0.0 - (pill.r + 2.0)).abs() < 1e-3, "starts past the pill: {:?}", conns[0].0);
+        assert!((conns[0].1.0 - 283.0).abs() < 1e-3);
     }
 
     #[test]
