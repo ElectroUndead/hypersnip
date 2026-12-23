@@ -43,6 +43,7 @@
 //! | `bar.rs` | the glass and the fill the toolbar and the notice share |
 //! | `annotate.rs` | the annotation session of the overlay and how its shapes, text and handles are drawn |
 //! | `annot_bar.rs` | the tools, colours, sizes and actions beside the snip |
+//! | `recording.rs` | the GIF switch's recording of the chosen region and its panel |
 
 mod annot_bar;
 mod annotate;
@@ -51,6 +52,7 @@ mod finish;
 mod notice;
 mod overlay;
 pub mod plan;
+mod recording;
 mod toolbar;
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -93,6 +95,8 @@ pub struct State {
     pub sources: Vec<Source>,
     /// The annotation session, from the moment a region is chosen.
     pub annot: Option<Annot>,
+    /// The toolbar's GIF switch: the chosen region is recorded instead of snipped (`recording.rs`). Off at every new snip.
+    pub gif: bool,
 }
 
 impl State {
@@ -416,7 +420,7 @@ fn begin(captured: Captured, chosen: Option<Rect>, cx: &mut App) {
     if let Some(p) = pointer {
         model.pointer_moved(p);
     }
-    let state = cx.new(|_| State { model, sources: sources.clone(), annot: None });
+    let state = cx.new(|_| State { model, sources: sources.clone(), annot: None, gif: false });
 
     let mut overlays = Vec::new();
     let mut placed: Vec<(isize, Rect)> = Vec::new();
@@ -609,6 +613,10 @@ pub(crate) fn test_step(step: crate::testhook::Step, cx: &mut App) {
         Step::Select(region) => select(region, cx),
         Step::Cancel => cancel(cx),
         Step::Wait => {}
+        Step::Gif => state.update(cx, |s, cx| {
+            s.gif = !s.gif;
+            cx.notify();
+        }),
         Step::Tool(t) => annot_command(Command::Tool(t), cx),
         Step::Drag { from, to, shift } => {
             // (the same three calls the overlay makes, with a point in the middle: a drag is a press, moves and a release)
@@ -656,6 +664,11 @@ pub(crate) fn select(region: Rect, cx: &mut App) {
 fn select_with(region: Rect, tools: bool, cx: &mut App) {
     let Some(state) = cx.try_global::<Session>().map(|s| s.state.clone()) else { return };
     if state.read(cx).annot.is_some() {
+        return;
+    }
+    // (the toolbar's GIF switch: the region is recorded; a recording that is on already keeps the region a snip)
+    if !tools && state.read(cx).gif && !recording::active(cx) {
+        recording::start(region, cx);
         return;
     }
     // (the setting that copies at once, as Snipping Tool does: asked for on Discord, 2026-12-19)

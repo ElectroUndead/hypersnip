@@ -478,5 +478,89 @@
   "key": "{n} seconds",
   "tr": "{n} seconds",
   "en": "{n} seconds"
+ },
+ {
+  "id": "1d1ec893",
+  "key": "Record a GIF of the region chosen next: on",
+  "tr": "Record a GIF of the region chosen next: on",
+  "en": "Record a GIF of the region chosen next: on"
+ },
+ {
+  "id": "bc89c837",
+  "key": "Record a GIF of the region chosen next: off",
+  "tr": "Record a GIF of the region chosen next: off",
+  "en": "Record a GIF of the region chosen next: off"
+ },
+ {
+  "id": "593fd1d5",
+  "key": "How long the GIF records. Click for the next length; Stop ends it sooner",
+  "tr": "How long the GIF records. Click for the next length; Stop ends it sooner",
+  "en": "How long the GIF records. Click for the next length; Stop ends it sooner"
+ },
+ {
+  "id": "9a0e5ae9",
+  "key": "Recording a GIF",
+  "tr": "Recording a GIF",
+  "en": "Recording a GIF"
+ },
+ {
+  "id": "266ee0da",
+  "key": "Writing the GIF",
+  "tr": "Writing the GIF",
+  "en": "Writing the GIF"
+ },
+ {
+  "id": "93adcacd",
+  "key": "GIF copied and saved",
+  "tr": "GIF copied and saved",
+  "en": "GIF copied and saved"
+ },
+ {
+  "id": "3c603cfe",
+  "key": "GIF saved",
+  "tr": "GIF saved",
+  "en": "GIF saved"
+ },
+ {
+  "id": "c7df3054",
+  "key": "The GIF could not be made",
+  "tr": "The GIF could not be made",
+  "en": "The GIF could not be made"
+ },
+ {
+  "id": "4b7f7705",
+  "key": "Stop",
+  "tr": "Stop",
+  "en": "Stop"
+ },
+ {
+  "id": "29742e5c",
+  "key": "Show",
+  "tr": "Show",
+  "en": "Show"
+ },
+ {
+  "id": "12e7550e",
+  "key": "Screen recording",
+  "tr": "Screen recording",
+  "en": "Screen recording"
+ },
+ {
+  "id": "b9edbcfb",
+  "key": "GIF length",
+  "tr": "GIF length",
+  "en": "GIF length"
+ },
+ {
+  "id": "730a7717",
+  "key": "The toolbar's GIF button records the chosen region this long. Stop ends it sooner",
+  "tr": "The toolbar's GIF button records the chosen region this long. Stop ends it sooner",
+  "en": "The toolbar's GIF button records the chosen region this long. Stop ends it sooner"
+ },
+ {
+  "id": "37ea8f6e",
+  "key": "{n} s",
+  "tr": "{n} s",
+  "en": "{n} s"
  }
 ]

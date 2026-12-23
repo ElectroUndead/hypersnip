@@ -58,11 +58,15 @@ pub fn veil_alpha(surface: u8) -> f32 {
     0.40 + 0.30 * f32::from(surface.min(100)) / 100.0
 }
 
-/// Keeps the window out of screen capture (and so out of the glass' own picture).
-fn keep_out_of_capture(hwnd: isize) {
+/// Keeps the window out of screen capture (and so out of the glass' own picture, and out of a GIF recording).
+pub(super) fn keep_out_of_capture(hwnd: isize) -> bool {
     // SAFETY: a window of this process
-    unsafe {
-        let _ = SetWindowDisplayAffinity(HWND(hwnd as *mut _), WDA_EXCLUDEFROMCAPTURE);
+    match unsafe { SetWindowDisplayAffinity(HWND(hwnd as *mut _), WDA_EXCLUDEFROMCAPTURE) } {
+        Ok(()) => true,
+        Err(e) => {
+            log::warn!("a window could not be kept out of capture: {e}");
+            false
+        }
     }
 }
 

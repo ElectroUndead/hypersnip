@@ -172,6 +172,50 @@ pub fn seconds(n: u32) -> String {
     fill(t!("{n} seconds"), &[("n", &n.to_string())])
 }
 
+// The GIF recording
+pub fn gif_on() -> &'static str {
+    t!("Record a GIF of the region chosen next: on")
+}
+pub fn gif_off() -> &'static str {
+    t!("Record a GIF of the region chosen next: off")
+}
+pub fn gif_length_tip() -> &'static str {
+    t!("How long the GIF records. Click for the next length; Stop ends it sooner")
+}
+pub fn gif_recording() -> &'static str {
+    t!("Recording a GIF")
+}
+pub fn gif_writing() -> &'static str {
+    t!("Writing the GIF")
+}
+pub fn gif_copied_and_saved() -> &'static str {
+    t!("GIF copied and saved")
+}
+pub fn gif_saved() -> &'static str {
+    t!("GIF saved")
+}
+pub fn gif_failed() -> &'static str {
+    t!("The GIF could not be made")
+}
+pub fn gif_stop() -> &'static str {
+    t!("Stop")
+}
+pub fn gif_show() -> &'static str {
+    t!("Show")
+}
+pub fn recording_name() -> &'static str {
+    t!("Screen recording")
+}
+pub fn gif_length() -> &'static str {
+    t!("GIF length")
+}
+pub fn gif_length_hint() -> &'static str {
+    t!("The toolbar's GIF button records the chosen region this long. Stop ends it sooner")
+}
+pub fn seconds_short(n: u8) -> String {
+    fill(t!("{n} s"), &[("n", &n.to_string())])
+}
+
 // The annotation bar
 pub fn tool_name(tool: Tool) -> &'static str {
     match tool {

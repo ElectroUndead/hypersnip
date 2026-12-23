@@ -101,13 +101,16 @@ pub struct Settings {
     /// The short sound when a snip is taken: rustyfiles' built-in snip played it (on by default), and after rustyfiles hands its
     /// Win+Shift+S to hypersnip the snip should sound the same (2026-12-20: "the screenshot sound is gone").
     pub sound: bool,
+    /// How long the toolbar's GIF recording runs, seconds (`snip::gif::MIN_SECONDS` to `MAX_SECONDS`); its Stop button ends it
+    /// sooner.
+    pub gif_seconds: u8,
 }
 
 pub const DEFAULT_QUALITY: u8 = 90;
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { save_dir: String::new(), autosave: false, instant: false, format: Format::Png, quality: DEFAULT_QUALITY, hotkey: String::new(), start_with_windows: false, after_snip: AfterSnip::Notice, sound: true }
+        Settings { save_dir: String::new(), autosave: false, instant: false, format: Format::Png, quality: DEFAULT_QUALITY, hotkey: String::new(), start_with_windows: false, after_snip: AfterSnip::Notice, sound: true, gif_seconds: 5 }
     }
 }
 
@@ -147,6 +150,9 @@ impl Settings {
         if let Some(v) = table.get("sound").and_then(|v| v.as_bool()) {
             s.sound = v;
         }
+        if let Some(v) = table.get("gif_seconds").and_then(|v| v.as_integer()) {
+            s.gif_seconds = v.clamp(i64::from(crate::snip::gif::MIN_SECONDS), i64::from(crate::snip::gif::MAX_SECONDS)) as u8;
+        }
         Ok(s)
     }
 
@@ -161,6 +167,7 @@ impl Settings {
         t.insert("start_with_windows".into(), self.start_with_windows.into());
         t.insert("after_snip".into(), self.after_snip.code().into());
         t.insert("sound".into(), self.sound.into());
+        t.insert("gif_seconds".into(), i64::from(self.gif_seconds).into());
         t.to_string()
     }
 
@@ -261,7 +268,7 @@ mod tests {
 
     #[test]
     fn it_round_trips() {
-        let s = Settings { save_dir: r"D:\shots".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows, sound: false };
+        let s = Settings { save_dir: r"D:\shots".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows, sound: false, gif_seconds: 15 };
         assert_eq!(Settings::parse(&s.to_toml()).unwrap(), s);
     }
 
@@ -276,6 +283,8 @@ mod tests {
         assert_eq!(Settings::parse("quality = 0").unwrap().quality, 1);
         assert_eq!(Settings::parse("after_snip = \"toast\"").unwrap().after_snip, AfterSnip::Notice, "an unknown choice is the notice");
         assert_eq!(Settings::parse("after_snip = \"Nothing\"").unwrap().after_snip, AfterSnip::Nothing);
+        assert_eq!(Settings::parse("gif_seconds = 99").unwrap().gif_seconds, 30, "a GIF is held to half a minute");
+        assert_eq!(Settings::parse("gif_seconds = 0").unwrap().gif_seconds, 1);
     }
 
     #[test]

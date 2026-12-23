@@ -6,7 +6,7 @@ A screen snip tool for Windows, written in Rust with GPUI: a [rustyfiles](https:
 installed from rustyfiles' Settings › Add-ons.
 
 **Experimental.** It grows from rustyfiles' built-in snip; pinning, history, text recognition and scrolling capture
-are planned. Screen recording is planned as a separate add-on. Please report what goes wrong in the [issues](https://github.com/gelenmedya/hypersnip/issues).
+are planned. Short GIF clips are in (below); longer recordings with sound and video files are planned as a separate add-on. Please report what goes wrong in the [issues](https://github.com/gelenmedya/hypersnip/issues).
 
 * `hypersnip.exe` opens its Settings window and ends when the window closes. There is no tray icon. With a hotkey set it stays
   running with no window, to hold the hotkey ("Start with Windows" starts it hidden at sign-in, with `--resident`); clear the
@@ -27,6 +27,11 @@ are planned. Screen recording is planned as a separate add-on. Please report wha
   The picture is drawn at the capture's real pixels. The overlay never takes the foreground, so the keys come from a keyboard hook
   that is on only while annotating (and lets everything through again if the program stops answering). Dead keys and input methods
   do not compose in the text tool.
+* Short GIFs: the toolbar's GIF button records the region (or window, or screen) chosen next, for the length beside it (3, 5,
+  10, 15 or 30 seconds; a click on it goes to the next, Settings has it too). A small panel beside the region counts the seconds
+  and has Stop; it is kept out of the clip. 15 frames a second, the longer side at most 960 px, the pointer drawn in; each frame
+  holds only what changed, so a quiet screen makes a small file. The GIF is saved to the snip folder and put on the clipboard as
+  a file (so a chat or a folder takes the animation, not one frame).
 
 Settings live in `%APPDATA%\hypersnip\settings.toml` (`HYPERSNIP_CONFIG_DIR` for a test copy; `HYPERSNIP_MULTI_INSTANCE=1`
 lets a second copy run beside the first). Licence: MIT.

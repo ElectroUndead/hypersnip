@@ -437,6 +437,15 @@ impl Render for SettingsView {
                         switch("sound", s.sound, &look, cx, |this, cx| this.change(cx, |s| s.sound = !s.sound)),
                     ))
                     .child(row(
+                        text::gif_length(),
+                        Some(text::gif_length_hint()),
+                        &look,
+                        h_flex().gap(px(6.)).children(crate::snip::gif::LENGTHS.into_iter().map(|n| {
+                            chip(("gif-length", n as usize), text::seconds(u32::from(n)), s.gif_seconds == n, &look)
+                                .on_click(cx.listener(move |this, _, _, cx| this.change(cx, |s| s.gif_seconds = n)))
+                        })),
+                    ))
+                    .child(row(
                         text::after_snip(),
                         Some(if s.after_snip == AfterSnip::Windows { text::after_snip_windows_hint() } else { text::after_snip_hint() }),
                         &look,

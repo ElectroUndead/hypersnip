@@ -11,11 +11,12 @@ use crate::snip::geom::Monitor;
 
 /// The toolbar's height, logical px. Its width is [`toolbar_width`]: what its parts take, with no room left over.
 pub const TOOLBAR_H: f32 = 52.0;
-/// The toolbar without its three labels, logical px, as `toolbar.rs` lays it out: 10 in front, the logo 24, then six gaps of 6 between
-/// the logo, the track, the line, the tools button, the settings button and the close button (36 each), the line 1 with 4 on each side,
+/// The toolbar without its three labels, logical px, as `toolbar.rs` lays it out: 10 in front, the logo 24, then eight gaps of 6 between
+/// the logo, the track, the line, the GIF switch, its length (52), the tools button, the settings button and the close button (36 each),
+/// the line 1 with 4 on each side,
 /// 7 at the end; the track 1 + 3 inside its border on each side, 2 between the modes, and each mode 12 + 16 (icon) + 7 + 12 around its
 /// label.
-pub const TOOLBAR_FIXED: f32 = 10.0 + 24.0 + 6.0 * 5.0 + 9.0 + 3.0 * 36.0 + 7.0 + (2.0 * 4.0 + 2.0 * 2.0) + 3.0 * (12.0 + 16.0 + 7.0 + 12.0);
+pub const TOOLBAR_FIXED: f32 = 10.0 + 24.0 + 6.0 * 7.0 + 9.0 + 4.0 * 36.0 + 52.0 + 7.0 + (2.0 * 4.0 + 2.0 * 2.0) + 3.0 * (12.0 + 16.0 + 7.0 + 12.0);
 
 /// The toolbar's width for labels that are `labels` logical px wide together (measured in the toolbar's font).
 pub fn toolbar_width(labels: f32) -> f32 {
@@ -69,6 +70,29 @@ pub fn notice_rect(m: &Monitor, work: &Rect) -> Rect {
 pub fn annot_bar_rect(sel: &Rect, m: &Monitor) -> Rect {
     let s = scale_of(m);
     let (w, h, gap) = ((ANNOT_BAR_W * s).round() as i32, (ANNOT_BAR_H * s).round() as i32, (ANNOT_BAR_GAP * s).round() as i32);
+    let w = w.min(m.rect.width());
+    let mid = (sel.left + sel.right) / 2;
+    let left = (mid - w / 2).clamp(m.rect.left, (m.rect.right - w).max(m.rect.left));
+    let below = sel.bottom + gap;
+    let above = sel.top - gap - h;
+    let top = if below + h <= m.rect.bottom {
+        below
+    } else if above >= m.rect.top {
+        above
+    } else {
+        (sel.bottom - gap - h).clamp(m.rect.top, (m.rect.bottom - h).max(m.rect.top))
+    };
+    Rect::new(left, top, left + w, top + h)
+}
+
+/// The GIF recording's panel (logical px) and its place: beside the region like the annotation bar (below it, above it, else inside its
+/// bottom); it is kept out of the recording, so standing inside the region does no harm.
+pub const RECORDER_W: f32 = 380.0;
+pub const RECORDER_H: f32 = 56.0;
+
+pub fn recorder_rect(sel: &Rect, m: &Monitor) -> Rect {
+    let s = scale_of(m);
+    let (w, h, gap) = ((RECORDER_W * s).round() as i32, (RECORDER_H * s).round() as i32, (ANNOT_BAR_GAP * s).round() as i32);
     let w = w.min(m.rect.width());
     let mid = (sel.left + sel.right) / 2;
     let left = (mid - w / 2).clamp(m.rect.left, (m.rect.right - w).max(m.rect.left));

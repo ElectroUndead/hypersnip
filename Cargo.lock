@@ -3230,6 +3230,7 @@ dependencies = [
  "embed-resource",
  "env_logger",
  "futures",
+ "gif",
  "gpui-kit",
  "image",
  "log",

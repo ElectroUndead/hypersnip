@@ -3,7 +3,7 @@
 //! steps the overlay carries out itself, one every 1.2 seconds after a first pause, through the same functions a key or a click calls:
 //!
 //! `point=X,Y` (the pointer moves there, virtual-screen pixels), `tab`, `full`, `take=L,T,R,B` (the region is taken as it is: no
-//! annotating), `select=L,T,R,B` (the region is chosen and the annotation phase begins, as a drag does), `cancel`, `wait` (nothing).
+//! annotating), `select=L,T,R,B` (the region is chosen and the annotation phase begins, as a drag does), `cancel`, `wait` (nothing), `gif` (the GIF switch: a `select` then records).
 //! Once annotating: `tool=arrow|line|rect|ellipse|text|pencil|marker|number|censor|spotlight|crop|picker|select`, `drag=X1,Y1,X2,Y2`
 //! (a press, a move and a release; a fifth number 1 holds Shift), `click=X,Y`, `type=TEXT` (typed into the text being edited),
 //! `colour=R,G,B`, `size=0|1|2`, `censor=pixelate|blur|solid`, and the keys by name: `undo`, `redo`, `delete`, `esc`, `enter`
@@ -36,6 +36,8 @@ pub enum Step {
     Colour(Color),
     Size(usize),
     Censor(CensorMode),
+    /// The toolbar's GIF switch.
+    Gif,
 }
 
 fn tool_named(n: &str) -> Option<Tool> {
@@ -71,6 +73,7 @@ pub fn parse(text: &str) -> Vec<Step> {
                 ("full", _) => Some(Step::Full),
                 ("cancel", _) => Some(Step::Cancel),
                 ("wait", _) => Some(Step::Wait),
+                ("gif", _) => Some(Step::Gif),
                 ("tool", _) => tool_named(arg.trim()).map(Step::Tool),
                 ("drag", [a, b, c, d]) => Some(Step::Drag { from: (*a, *b), to: (*c, *d), shift: false }),
                 ("drag", [a, b, c, d, e]) => Some(Step::Drag { from: (*a, *b), to: (*c, *d), shift: *e != 0 }),

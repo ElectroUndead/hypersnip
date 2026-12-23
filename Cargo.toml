@@ -24,6 +24,9 @@ toml = "0.8"
 log = "0.4"
 # the CPU rasteriser of the export: the annotations are drawn onto the captured pixels at the capture's own scale (already in the lock
 # through the toolkit; no new crate is fetched). Hand-rolled anti-aliasing would be worse code for the same result
+# the short GIF recordings (`snip::gif`): frames that cover only what changed, which the `image` crate's GIF encoder does not
+# write (already in the lock through `image`; no new crate is fetched)
+gif = "0.14"
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 env_logger = "0.11"
 

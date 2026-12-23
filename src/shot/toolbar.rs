@@ -139,6 +139,8 @@ impl Render for ToolbarView {
             );
         }
         let tools = !cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.instant);
+        let gif = self.state.read(cx).gif;
+        let seconds = cx.try_global::<crate::settings::Settings>().map_or(5, |s| s.gif_seconds);
         let button = |id: &'static str| {
             h_flex()
                 .id(id)
@@ -163,6 +165,47 @@ impl Render for ToolbarView {
             .child(img(self.logo.clone()).size(px(24.)).flex_shrink_0())
             .child(track)
             .child(div().w(px(1.)).h(px(22.)).mx(px(4.)).flex_shrink_0().bg(c.separator))
+            .child(
+                // the GIF switch: the region chosen next is recorded for the length beside it
+                button("snip-gif")
+                    .when(gif, move |d| d.bg(tint(0.16)).border_color(tint(0.85)).text_color(accent).hover(move |s| s.bg(tint(0.22))).active(move |s| s.bg(tint(0.30))))
+                    .when(!gif, move |d| d.border_color(transparent_black()).text_color(c.secondary).hover(move |s| s.bg(hover).text_color(c.text)).active(move |s| s.bg(pressed)))
+                    .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(if gif { text::gif_on() } else { text::gif_off() }).build(w, cx))
+                    .child(Icon::new(IconName::ImagePlay).size(px(16.)))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.state.update(cx, |s, cx| {
+                            s.gif = !s.gif;
+                            cx.notify();
+                        });
+                    })),
+            )
+            .child(
+                // the recording's length: a click goes to the next one (and turns the switch on: a length is chosen to record)
+                h_flex()
+                    .id("snip-gif-length")
+                    .w(px(52.))
+                    .h(px(36.))
+                    .flex_shrink_0()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(8.))
+                    .border_1()
+                    .cursor_pointer()
+                    .font_weight(FontWeight::MEDIUM)
+                    .border_color(if gif { tint(0.5) } else { c.separator })
+                    .text_color(if gif { c.text } else { c.secondary })
+                    .hover(move |s| s.bg(hover).text_color(c.text))
+                    .active(move |s| s.bg(pressed))
+                    .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(text::gif_length_tip()).build(w, cx))
+                    .child(text::seconds_short(seconds))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        crate::settings::update(cx, |s| s.gif_seconds = crate::snip::gif::next_length(s.gif_seconds));
+                        this.state.update(cx, |s, cx| {
+                            s.gif = true;
+                            cx.notify();
+                        });
+                    })),
+            )
             .child(
                 // the drawing tools after a region, on or off (the setting "Copy as soon as a region is drawn", turned around)
                 button("snip-tools")
