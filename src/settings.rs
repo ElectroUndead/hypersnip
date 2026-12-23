@@ -106,6 +106,10 @@ pub struct Settings {
     /// How long the toolbar's GIF recording runs, seconds (`snip::gif::MIN_SECONDS` to `MAX_SECONDS`); its Stop button ends it
     /// sooner.
     pub gif_seconds: u8,
+    /// BCP-47 tag for Windows OCR (`en-US`, `ru`, ...); empty uses the user's Windows profile languages.
+    pub ocr_language: String,
+    /// Open the OCR preview automatically after each snip (off by default).
+    pub auto_ocr: bool,
 }
 
 pub const DEFAULT_QUALITY: u8 = 90;
@@ -124,6 +128,8 @@ impl Default for Settings {
             after_snip: AfterSnip::Notice,
             sound: true,
             gif_seconds: 5,
+            ocr_language: String::new(),
+            auto_ocr: false,
         }
     }
 }
@@ -170,6 +176,12 @@ impl Settings {
         if let Some(v) = table.get("gif_seconds").and_then(|v| v.as_integer()) {
             s.gif_seconds = v.clamp(i64::from(crate::snip::gif::MIN_SECONDS), i64::from(crate::snip::gif::MAX_SECONDS)) as u8;
         }
+        if let Some(v) = table.get("ocr_language").and_then(|v| v.as_str()) {
+            s.ocr_language = v.trim().to_string();
+        }
+        if let Some(v) = table.get("auto_ocr").and_then(|v| v.as_bool()) {
+            s.auto_ocr = v;
+        }
         Ok(s)
     }
 
@@ -188,6 +200,8 @@ impl Settings {
         t.insert("after_snip".into(), self.after_snip.code().into());
         t.insert("sound".into(), self.sound.into());
         t.insert("gif_seconds".into(), i64::from(self.gif_seconds).into());
+        t.insert("ocr_language".into(), self.ocr_language.clone().into());
+        t.insert("auto_ocr".into(), self.auto_ocr.into());
         t.to_string()
     }
 
@@ -299,7 +313,7 @@ mod tests {
 
     #[test]
     fn it_round_trips() {
-        let s = Settings { save_dir: r"D:\shots".into(), last_save_as_dir: r"E:\other".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows, sound: false, gif_seconds: 15 };
+        let s = Settings { save_dir: r"D:\shots".into(), last_save_as_dir: r"E:\other".into(), autosave: true, instant: true, format: Format::Jpeg, quality: 72, hotkey: "Ctrl+Alt+S".into(), start_with_windows: true, after_snip: AfterSnip::Windows, sound: false, gif_seconds: 15, ocr_language: "en-US".into(), auto_ocr: true };
         assert_eq!(Settings::parse(&s.to_toml()).unwrap(), s);
     }
 

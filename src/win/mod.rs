@@ -6,6 +6,8 @@ pub mod autostart;
 pub mod dialog;
 pub mod known;
 pub mod monitors;
+pub mod ocr;
+pub mod pdf;
 pub mod registry;
 pub mod single;
 pub mod sound;

@@ -210,10 +210,82 @@
   "en": "Pin to the screen"
  },
  {
+  "id": "283df7d1",
+  "key": "Recognize text (OCR)",
+  "tr": "Recognize text (OCR)",
+  "en": "Recognize text (OCR)"
+ },
+ {
   "id": "653214db",
   "key": "Close (Esc)",
   "tr": "Close (Esc)",
   "en": "Close (Esc)"
+ },
+ {
+  "id": "02a8ae50",
+  "key": "Recognized text",
+  "tr": "Recognized text",
+  "en": "Recognized text"
+ },
+ {
+  "id": "6fda4ffd",
+  "key": "Recognizing text…",
+  "tr": "Recognizing text…",
+  "en": "Recognizing text…"
+ },
+ {
+  "id": "97d3a349",
+  "key": "No text found",
+  "tr": "No text found",
+  "en": "No text found"
+ },
+ {
+  "id": "8f3184bc",
+  "key": "System",
+  "tr": "System",
+  "en": "System"
+ },
+ {
+  "id": "6426ce4b",
+  "key": "Copy text",
+  "tr": "Copy text",
+  "en": "Copy text"
+ },
+ {
+  "id": "1fb5e921",
+  "key": "Text copied to clipboard",
+  "tr": "Text copied to clipboard",
+  "en": "Text copied to clipboard"
+ },
+ {
+  "id": "cc650cde",
+  "key": "Save .txt…",
+  "tr": "Save .txt…",
+  "en": "Save .txt…"
+ },
+ {
+  "id": "8805a7f6",
+  "key": "Save PDF…",
+  "tr": "Save PDF…",
+  "en": "Save PDF…"
+ },
+ {
+  "id": "d6f5d242",
+  "key": "Run OCR automatically after each snip",
+  "tr": "Run OCR automatically after each snip",
+  "en": "Run OCR automatically after each snip"
+ },
+ {
+  "id": "8954e4a5",
+  "key": "Opens the recognized text window after copying the snip. Off by default",
+  "tr": "Opens the recognized text window after copying the snip. Off by default",
+  "en": "Opens the recognized text window after copying the snip. Off by default"
+ },
+ {
+  "id": "e528b475",
+  "key": "No Windows OCR language packs are installed",
+  "tr": "No Windows OCR language packs are installed",
+  "en": "No Windows OCR language packs are installed"
  },
  {
   "id": "3d9e67f7",

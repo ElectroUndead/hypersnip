@@ -40,6 +40,7 @@ pub enum Step {
     Gif,
     ConnectSteps(bool),
     Pin,
+    Ocr,
 }
 
 fn tool_named(n: &str) -> Option<Tool> {
@@ -102,6 +103,7 @@ pub fn parse(text: &str) -> Vec<Step> {
                 ("copy", _) => Some(Step::Command(Command::Copy)),
                 ("save", _) => Some(Step::Command(Command::Save)),
                 ("pin", _) => Some(Step::Pin),
+                ("ocr", _) => Some(Step::Ocr),
                 _ => None,
             }
         })

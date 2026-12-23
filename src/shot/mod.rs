@@ -50,6 +50,7 @@ mod annotate;
 mod bar;
 mod finish;
 mod notice;
+mod ocr_view;
 mod overlay;
 mod pin;
 pub mod plan;
@@ -74,6 +75,7 @@ use annot_bar::{AnnotBarView, BarAction};
 use annotate::Annot;
 use finish::{Output, Source};
 use notice::NoticeView;
+use ocr_view::OcrView;
 use overlay::OverlayView;
 use pin::PinView;
 use toolbar::ToolbarView;
@@ -135,6 +137,13 @@ struct NoticeHost {
 
 impl Global for NoticeHost {}
 
+/// The OCR preview window that is up.
+struct OcrHost {
+    handle: WindowHandle<OcrView>,
+}
+
+impl Global for OcrHost {}
+
 /// The window's own handle (0 when it has none).
 pub(crate) fn hwnd_of(window: &Window) -> isize {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -149,6 +158,7 @@ fn ended(cx: &mut App) {
     if (STANDALONE.load(Ordering::Relaxed) || END_WHEN_IDLE.load(Ordering::Relaxed))
         && DELAYED.load(Ordering::Relaxed) == 0
         && PINNED.load(Ordering::Relaxed) == 0
+        && !cx.has_global::<OcrHost>()
         && plan::nothing_left(CAPTURING.load(Ordering::Relaxed), WORKING.load(Ordering::Relaxed), cx.has_global::<Session>(), cx.has_global::<NoticeHost>())
     {
         cx.quit();
@@ -654,6 +664,7 @@ pub(crate) fn test_step(step: crate::testhook::Step, cx: &mut App) {
             });
         }
         Step::Pin => annot_do(BarAction::Pin, cx),
+        Step::Ocr => annot_do(BarAction::Ocr, cx),
     }
 }
 
@@ -907,6 +918,7 @@ pub(crate) fn annot_do(action: BarAction, cx: &mut App) {
         BarAction::SaveAs => finish_annot(Finish::SaveAs, cx),
         BarAction::Close => cancel(cx),
         BarAction::Pin => pin_annot(cx),
+        BarAction::Ocr => run_ocr_annot(cx),
         BarAction::Colour(c) => {
             state.update(cx, |s, cx| {
                 if let Some(a) = s.annot.as_mut() {
@@ -1126,9 +1138,19 @@ fn take_items(region: Rect, items: Vec<Item>, connect_steps: bool, autosave: Opt
         settings.autosave = save;
     }
     let out = Output::of(&settings);
+    let auto_ocr = settings.auto_ocr;
     work_begin();
     let (tx, rx) = futures::channel::oneshot::channel();
     let spawned = std::thread::Builder::new().name("hypersnip-copy".into()).spawn(move || {
+        let ocr_frame = if auto_ocr {
+            let parts: Vec<crate::snip::frame::Part<'_>> = sources.iter().map(Source::part).collect();
+            crate::snip::frame::crop_parts(&parts, region).map(|mut frame| {
+                let _ = crate::annot::raster::render(&mut frame, (region.left, region.top), &items, connect_steps);
+                std::sync::Arc::new(frame)
+            })
+        } else {
+            None
+        };
         let mut made = finish::run(&sources, region, &items, connect_steps, &settings, &out);
         // (the pictures go with this thread: the memory is back before the notice has been read)
         drop(sources);
@@ -1145,7 +1167,7 @@ fn take_items(region: Rect, items: Vec<Item>, connect_steps: bool, autosave: Opt
                 made.outcome.saved = Some(res);
             }
         }
-        let _ = tx.send((made, picked_dir));
+        let _ = tx.send((made, picked_dir, ocr_frame));
     });
     if let Err(e) = spawned {
         // (the failure notice first: a `--snip` process ends when nothing is left, and the notice is what is left)
@@ -1155,7 +1177,10 @@ fn take_items(region: Rect, items: Vec<Item>, connect_steps: bool, autosave: Opt
     cx.spawn(async move |cx| {
         let made = rx.await;
         cx.update(|cx| match made {
-            Ok((m, picked_dir)) => {
+            Ok((m, picked_dir, ocr_frame)) => {
+                if let Some(frame) = ocr_frame {
+                    open_ocr(frame, cx);
+                }
                 if let Some(dir) = picked_dir
                     && let Some(updated) = cx.try_global::<Settings>().map(|s| {
                         let mut next = s.clone();
@@ -1298,6 +1323,78 @@ fn close_notice_window(cx: &mut App) {
 /// The notice goes (its time is over, or its close button).
 fn close_notice(cx: &mut App) {
     close_notice_window(cx);
+    ended(cx);
+}
+
+/// Crops the annotated region on a worker thread and opens the OCR preview window with the recognized text.
+fn run_ocr_annot(cx: &mut App) {
+    let Some(state) = cx.try_global::<Session>().map(|s| s.state.clone()) else { return };
+    let taken = state.update(cx, |s, _| {
+        let a = s.annot.as_mut()?;
+        a.doc.finish_edit();
+        a.gesture.abort(&mut a.doc);
+        Some((a.doc.sel, a.doc.items.clone(), a.doc.connect_steps))
+    });
+    let Some((region, items, connect_steps)) = taken else { return };
+    let Some(session) = close_session(cx) else { return };
+    let sources = session.state.read(cx).sources.clone();
+    drop(session);
+
+    work_begin();
+    let (tx, rx) = futures::channel::oneshot::channel();
+    let spawned = std::thread::Builder::new().name("hypersnip-ocr-crop".into()).spawn(move || {
+        let parts: Vec<crate::snip::frame::Part<'_>> = sources.iter().map(Source::part).collect();
+        let cropped = crate::snip::frame::crop_parts(&parts, region).map(|mut frame| {
+            if !crate::annot::raster::render(&mut frame, (region.left, region.top), &items, connect_steps) {
+                log::warn!("snip: annotations could not be drawn before OCR");
+            }
+            std::sync::Arc::new(frame)
+        });
+        drop(sources);
+        let _ = tx.send(cropped);
+    });
+    if let Err(e) = spawned {
+        log::warn!("snip: the OCR crop thread could not be started: {e}");
+        return work_end(cx);
+    }
+    cx.spawn(async move |cx| {
+        let res = rx.await;
+        cx.update(|cx| {
+            if let Ok(Some(frame)) = res {
+                open_ocr(frame, cx);
+            }
+            work_end(cx);
+        });
+    })
+    .detach();
+}
+
+fn open_ocr(frame: std::sync::Arc<crate::snip::frame::Frame>, cx: &mut App) {
+    use gpui_kit::component::TitleBar;
+    if let Some(old) = cx.try_global::<OcrHost>().map(|h| h.handle) {
+        let _ = old.update(cx, |_, window, _| window.remove_window());
+        cx.remove_global::<OcrHost>();
+    }
+    let base = TitleBar::window_options();
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(ocr_view::WIDTH), px(ocr_view::HEIGHT)), cx))),
+        window_min_size: Some(size(px(360.0), px(260.0))),
+        titlebar: base.titlebar.map(|t| TitlebarOptions { title: Some(crate::text::ocr_title().into()), ..t }),
+        ..base
+    };
+    match cx.open_window_sync(options, move |window, cx| cx.new(|cx| OcrView::new(frame, window, cx))) {
+        Ok(handle) => {
+            cx.set_global(OcrHost { handle });
+            cx.activate(true);
+        }
+        Err(e) => log::warn!("snip: the OCR window could not be made: {e:#}"),
+    }
+}
+
+pub(crate) fn ocr_closed(cx: &mut App) {
+    if cx.has_global::<OcrHost>() {
+        cx.remove_global::<OcrHost>();
+    }
     ended(cx);
 }
 
