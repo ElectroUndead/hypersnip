@@ -395,7 +395,7 @@ impl Render for SettingsView {
                         this.start_capturing(window, cx);
                     })),
             )
-            // Print Screen cannot be pressed into the field (Windows hands programs only its release): it has a button of its own
+            // Print Screen reaches the field only through polling (Windows hands programs only its release): the button picks it too
             .when(capturing, |d| {
                 d.child(chip("hotkey-prtsc", text::print_screen(), false, &look)
                     // (the window's own mouse-down ends the wait, which would take this button away before its click)

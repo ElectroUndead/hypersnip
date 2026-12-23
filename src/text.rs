@@ -143,7 +143,7 @@ pub fn hotkey_taken() -> &'static str {
     t!("Another program has this shortcut")
 }
 /// The button beside the waiting shortcut field: Print Screen never reaches the field as a key press (Windows hands programs only
-/// its release, and the toolkit has no name for the key), so it is chosen with a button.
+/// its release, and the toolkit has no name for the key). The field polls the key itself; the button picks it too.
 pub fn print_screen() -> &'static str {
     t!("Print Screen")
 }
