@@ -38,6 +38,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Redo (Ctrl+Shift+Z)", "Redo (Ctrl+Shift+Z)"),
     ("Copy (Ctrl+C)", "Copy (Ctrl+C)"),
     ("Copy and save (Ctrl+S)", "Copy and save (Ctrl+S)"),
+    ("Save to another folder…", "Save to another folder…"),
     ("Pin to the screen", "Pin to the screen"),
     ("Close (Esc)", "Close (Esc)"),
     // the notice

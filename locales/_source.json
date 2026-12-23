@@ -198,6 +198,12 @@
   "en": "Copy and save (Ctrl+S)"
  },
  {
+  "id": "fb2e638e",
+  "key": "Save to another folder…",
+  "tr": "Save to another folder…",
+  "en": "Save to another folder…"
+ },
+ {
   "id": "d2ba88d2",
   "key": "Pin to the screen",
   "tr": "Pin to the screen",

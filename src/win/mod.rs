@@ -3,6 +3,7 @@
 
 pub mod activator;
 pub mod autostart;
+pub mod dialog;
 pub mod known;
 pub mod monitors;
 pub mod registry;

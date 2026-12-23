@@ -273,6 +273,9 @@ pub fn copy() -> &'static str {
 pub fn save_tip() -> &'static str {
     t!("Copy and save (Ctrl+S)")
 }
+pub fn save_as_tip() -> &'static str {
+    t!("Save to another folder…")
+}
 pub fn pin() -> &'static str {
     t!("Pin to the screen")
 }

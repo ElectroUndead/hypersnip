@@ -26,7 +26,7 @@ pub fn toolbar_width(labels: f32) -> f32 {
 pub const TOOLBAR_TOP: f32 = 20.0;
 
 /// The annotation bar's size, logical px (two rows), and its gap to the snip.
-pub const ANNOT_BAR_W: f32 = 672.0;
+pub const ANNOT_BAR_W: f32 = 706.0;
 pub const ANNOT_BAR_H: f32 = 88.0;
 pub const ANNOT_BAR_GAP: f32 = 12.0;
 

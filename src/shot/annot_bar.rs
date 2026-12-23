@@ -26,6 +26,7 @@ pub enum BarAction {
     Redo,
     Copy,
     Save,
+    SaveAs,
     Pin,
     Close,
 }
@@ -200,6 +201,7 @@ impl Render for AnnotBarView {
             .child(sep(&c))
             .child(icon_button("annot-copy", IconName::Copy, text::copy().into(), false, true, &c, BarAction::Copy, cx))
             .child(icon_button("annot-save", IconName::Save, text::save_tip().into(), false, true, &c, BarAction::Save, cx))
+            .child(icon_button("annot-save-as", IconName::FolderOpen, text::save_as_tip().into(), false, true, &c, BarAction::SaveAs, cx))
             .child(icon_button("annot-pin", IconName::Pin, text::pin().into(), false, true, &c, BarAction::Pin, cx))
             .child(icon_button("annot-close", IconName::X, text::close_tip().into(), false, true, &c, BarAction::Close, cx));
 
