@@ -140,6 +140,7 @@ impl Global for NoticeHost {}
 /// The OCR preview window that is up.
 struct OcrHost {
     handle: WindowHandle<OcrView>,
+    view: EntityId,
 }
 
 impl Global for OcrHost {}
@@ -1384,15 +1385,18 @@ fn open_ocr(frame: std::sync::Arc<crate::snip::frame::Frame>, cx: &mut App) {
     };
     match cx.open_window_sync(options, move |window, cx| cx.new(|cx| OcrView::new(frame, window, cx))) {
         Ok(handle) => {
-            cx.set_global(OcrHost { handle });
+            if let Ok(view) = handle.entity(cx) {
+                cx.set_global(OcrHost { handle, view: view.entity_id() });
+            }
             cx.activate(true);
         }
         Err(e) => log::warn!("snip: the OCR window could not be made: {e:#}"),
     }
 }
 
-pub(crate) fn ocr_closed(cx: &mut App) {
-    if cx.has_global::<OcrHost>() {
+/// The preview `view` is gone. A window that another snip's preview replaced must not take that newer one's entry with it.
+pub(crate) fn ocr_closed(view: EntityId, cx: &mut App) {
+    if cx.try_global::<OcrHost>().is_some_and(|h| h.view == view) {
         cx.remove_global::<OcrHost>();
     }
     ended(cx);

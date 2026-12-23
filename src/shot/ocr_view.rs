@@ -52,8 +52,9 @@ impl OcrView {
             this.sync_glass(window, cx);
             this.apply_look(window, cx);
         }));
-        cx.on_release(|_, cx| {
-            super::ocr_closed(cx);
+        let me = cx.entity_id();
+        cx.on_release(move |_, cx| {
+            super::ocr_closed(me, cx);
         })
         .detach();
 
