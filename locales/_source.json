@@ -378,16 +378,16 @@
   "en": "Save every snip automatically"
  },
  {
-  "id": "0cc7ce35",
-  "key": "Play a sound when a snip is taken",
-  "tr": "Play a sound when a snip is taken",
-  "en": "Play a sound when a snip is taken"
+  "id": "f980765a",
+  "key": "Play a sound when a snip is done",
+  "tr": "Play a sound when a snip is done",
+  "en": "Play a sound when a snip is done"
  },
  {
-  "id": "f4705df4",
-  "key": "A short, soft sound when the snip is copied",
-  "tr": "A short, soft sound when the snip is copied",
-  "en": "A short, soft sound when the snip is copied"
+  "id": "0d122c59",
+  "key": "A short chime once a snip is copied or a GIF is saved; silent under Windows' No Sounds scheme",
+  "tr": "A short chime once a snip is copied or a GIF is saved; silent under Windows' No Sounds scheme",
+  "en": "A short chime once a snip is copied or a GIF is saved; silent under Windows' No Sounds scheme"
  },
  {
   "id": "74596d72",

@@ -271,9 +271,6 @@ pub(super) fn start(region: Rect, cx: &mut App) {
         });
         // the overlay's windows need a moment to be gone from the screen the recording copies
         cx.background_executor().timer(Duration::from_millis(250)).await;
-        if settings.sound {
-            crate::win::sound::shutter();
-        }
         let (tx, rx) = futures::channel::oneshot::channel();
         let spawned = std::thread::Builder::new().name("hypersnip-gif".into()).spawn(move || {
             let _ = tx.send(record_and_keep(region, seconds, progress, &settings));
@@ -323,6 +320,10 @@ fn record_and_keep(region: Rect, seconds: u8, progress: Arc<Progress>, settings:
 fn after(result: Result<(PathBuf, bool), String>, handle: WindowHandle<RecorderView>, cx: &mut App) {
     let after = cx.try_global::<Settings>().map(|s| s.after_snip).unwrap_or_default();
     let ok = result.is_ok();
+    // the chime, once the GIF is saved (the same switch as a snip's)
+    if ok && cx.try_global::<Settings>().is_some_and(|s| s.sound) {
+        crate::win::sound::done();
+    }
     // (with the panel as the setting, a GIF that went well is offered to rustyfiles' HyperIsland first: a click there shows the file)
     if after == AfterSnip::Notice
         && let Ok((path, copied)) = &result
