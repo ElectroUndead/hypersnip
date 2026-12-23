@@ -323,6 +323,34 @@ fn record_and_keep(region: Rect, seconds: u8, progress: Arc<Progress>, settings:
 fn after(result: Result<(PathBuf, bool), String>, handle: WindowHandle<RecorderView>, cx: &mut App) {
     let after = cx.try_global::<Settings>().map(|s| s.after_snip).unwrap_or_default();
     let ok = result.is_ok();
+    // (with the panel as the setting, a GIF that went well is offered to rustyfiles' HyperIsland first: a click there shows the file)
+    if after == AfterSnip::Notice
+        && let Ok((path, copied)) = &result
+    {
+        let n = crate::win::island::Notice {
+            title: if *copied { text::gif_copied_and_saved() } else { text::gif_saved() }.to_string(),
+            subtitle: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            icon: "video",
+            open: Some(path.display().to_string()),
+            ms: 4000,
+        };
+        let (tx, rx) = futures::channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::win::island::offer(&n));
+        });
+        cx.spawn(async move |cx| {
+            let shown = rx.await.unwrap_or(false);
+            cx.update(|cx| {
+                if shown {
+                    close(cx)
+                } else {
+                    let _ = handle.update(cx, |v, _, cx| v.finish(result, cx));
+                }
+            });
+        })
+        .detach();
+        return;
+    }
     if ok && after != AfterSnip::Notice {
         if after == AfterSnip::Windows
             && let Ok((path, copied)) = &result

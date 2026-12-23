@@ -1066,6 +1066,34 @@ fn take_items(region: Rect, items: Vec<Item>, autosave: Option<bool>, cx: &mut A
 fn after_snip(made: finish::Made, on: usize, monitors: Vec<Monitor>, cx: &mut App) {
     let after = cx.try_global::<Settings>().map(|s| s.after_snip).unwrap_or_default();
     match after {
+        // (a snip that went well is offered to rustyfiles' HyperIsland first; the island not there or not taking it, the notice)
+        AfterSnip::Notice if plan::went_well(&made.outcome) => {
+            let (tx, rx) = futures::channel::oneshot::channel();
+            let spawned = std::thread::Builder::new().name("hypersnip-island-offer".into()).spawn(move || {
+                let shown = crate::win::island::offer(&island_notice(&made));
+                let _ = tx.send((shown, made));
+            });
+            if let Err(e) = spawned {
+                log::warn!("snip: the island thread could not be started: {e}");
+                WORKING.fetch_sub(1, Ordering::Relaxed);
+                return ended(cx);
+            }
+            cx.spawn(async move |cx| {
+                let res = rx.await;
+                cx.update(|cx| {
+                    WORKING.fetch_sub(1, Ordering::Relaxed);
+                    match res {
+                        Ok((true, _)) => {
+                            log::info!("snip: told by HyperIsland");
+                            ended(cx)
+                        }
+                        Ok((false, made)) => open_notice(made, on, &monitors, cx),
+                        Err(_) => ended(cx),
+                    }
+                });
+            })
+            .detach();
+        }
         AfterSnip::Notice => {
             WORKING.fetch_sub(1, Ordering::Relaxed);
             open_notice(made, on, &monitors, cx)
@@ -1110,6 +1138,20 @@ fn after_snip(made: finish::Made, on: usize, monitors: Vec<Monitor>, cx: &mut Ap
             })
             .detach();
         }
+    }
+}
+
+/// The island's notice for a snip that went well: the notice's two lines, and a click that opens the snip again (a copy kept for it,
+/// as the Windows notification's). Blocking (the copy is written).
+fn island_notice(made: &finish::Made) -> crate::win::island::Notice {
+    let o = &made.outcome;
+    let kept = made.file.as_ref().and_then(|f| crate::snip::kept::keep(f.bytes.as_slice(), f.ext));
+    crate::win::island::Notice {
+        title: notice::headline_text(plan::headline(o)).to_string(),
+        subtitle: notice::subtitle(o, false),
+        icon: if o.copied.is_ok() { "copy" } else { "check" },
+        open: kept.map(|(id, _)| crate::snip::kept::uri(id)),
+        ms: 4000,
     }
 }
 

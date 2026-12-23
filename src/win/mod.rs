@@ -1,8 +1,9 @@
 //! Everything that talks to Windows and is not the snip itself: the monitors, the Pictures folder, the global hotkey,
-//! "start with Windows", the single-instance pipe.
+//! "start with Windows", the single-instance pipe, rustyfiles' HyperIsland door.
 
 pub mod activator;
 pub mod autostart;
+pub mod island;
 pub mod known;
 pub mod monitors;
 pub mod registry;
