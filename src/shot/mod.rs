@@ -1131,10 +1131,6 @@ fn take_items(region: Rect, items: Vec<Item>, connect_steps: bool, autosave: Opt
     drop(session);
     let on = plan::notice_monitor(&region, &monitors);
     let mut settings = cx.try_global::<Settings>().cloned().unwrap_or_default();
-    // (as rustyfiles' built-in snip: the sound when the snip is taken, before the copy, which can take a moment)
-    if settings.sound {
-        crate::win::sound::shutter();
-    }
     if let Some(save) = autosave {
         settings.autosave = save;
     }
@@ -1213,6 +1209,10 @@ fn take_items(region: Rect, items: Vec<Item>, connect_steps: bool, autosave: Opt
 /// not show it), or nothing. A snip that went wrong always gets the notice or the notification. Ends the work `take_items` began.
 fn after_snip(made: finish::Made, on: usize, monitors: Vec<Monitor>, cx: &mut App) {
     let after = cx.try_global::<Settings>().map(|s| s.after_snip).unwrap_or_default();
+    // the chime, once the snip is copied (Settings › Play a sound when a snip is done)
+    if plan::went_well(&made.outcome) && cx.try_global::<Settings>().is_some_and(|s| s.sound) {
+        crate::win::sound::done();
+    }
     match after {
         // (a snip that went well is offered to rustyfiles' HyperIsland first; the island not there or not taking it, the notice)
         AfterSnip::Notice if plan::went_well(&made.outcome) => {
