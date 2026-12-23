@@ -102,6 +102,9 @@ pub const EN: &[(&str, &str)] = &[
     ("Snip after a delay", "Snip after a delay"),
     ("This window steps aside, then a snip starts after the wait: arrange the screen first, menus included", "This window steps aside, then a snip starts after the wait: arrange the screen first, menus included"),
     ("{n} seconds", "{n} seconds"),
+    // HyperIsland's buttons
+    ("Copy", "Copy"),
+    ("Show in folder", "Show in folder"),
     // the GIF recording
     ("Record a GIF of the region chosen next: on", "Record a GIF of the region chosen next: on"),
     ("Record a GIF of the region chosen next: off", "Record a GIF of the region chosen next: off"),

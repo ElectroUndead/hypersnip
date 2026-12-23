@@ -37,6 +37,13 @@ impl Global for HotkeyHostGlobal {}
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let mut args = args::parse(std::env::args().skip(1));
+    // (HyperIsland's Copy button: the clipboard is written and the process ends, nothing else starts)
+    if let Some(address) = args.copy.as_deref() {
+        if let Err(e) = snip::copy::run(address) {
+            log::warn!("copy: {e}");
+        }
+        return;
+    }
     // (a click on a notification: Windows hands over the notification's address first, then it goes the way of `--open`)
     if args.toast_activated {
         let launch = win::activator::receive(Duration::from_secs(10));

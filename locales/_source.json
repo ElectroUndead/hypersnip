@@ -564,6 +564,18 @@
   "en": "{n} seconds"
  },
  {
+  "id": "658f3664",
+  "key": "Copy",
+  "tr": "Copy",
+  "en": "Copy"
+ },
+ {
+  "id": "63890d31",
+  "key": "Show in folder",
+  "tr": "Show in folder",
+  "en": "Show in folder"
+ },
+ {
   "id": "1d1ec893",
   "key": "Record a GIF of the region chosen next: on",
   "tr": "Record a GIF of the region chosen next: on",

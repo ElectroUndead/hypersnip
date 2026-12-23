@@ -172,6 +172,14 @@ pub fn seconds(n: u32) -> String {
     fill(t!("{n} seconds"), &[("n", &n.to_string())])
 }
 
+// HyperIsland's buttons on hypersnip's notice
+pub fn island_copy() -> &'static str {
+    t!("Copy")
+}
+pub fn island_show() -> &'static str {
+    t!("Show in folder")
+}
+
 // The GIF recording
 pub fn gif_on() -> &'static str {
     t!("Record a GIF of the region chosen next: on")

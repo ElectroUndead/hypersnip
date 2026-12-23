@@ -24,6 +24,16 @@ pub struct Notice {
     pub open: Option<String>,
     /// How long it stays, ms (the island holds it to 1500..8000).
     pub ms: u32,
+    /// Up to two buttons (contract v2). An island that knows only v1 answers `bad` to them, and the notice is sent again without.
+    pub actions: Vec<Action>,
+}
+
+/// A button on the island's notice: `Show` shows an absolute path selected in rustyfiles, `Run` starts `hypersnip.exe --<verb>
+/// <address>` (verb `open` or `copy`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    Show { label: String, path: String },
+    Run { label: String, verb: &'static str, address: String },
 }
 
 /// The island's answer.
@@ -38,9 +48,22 @@ pub enum Answer {
 
 /// The JSON line (with its `\n`).
 pub fn line(n: &Notice) -> String {
-    let mut v = serde_json::json!({ "v": 1, "app": "hypersnip", "title": n.title, "subtitle": n.subtitle, "icon": n.icon, "ms": n.ms });
+    let version = if n.actions.is_empty() { 1 } else { 2 };
+    let mut v = serde_json::json!({ "v": version, "app": "hypersnip", "title": n.title, "subtitle": n.subtitle, "icon": n.icon, "ms": n.ms });
     if let Some(o) = &n.open {
         v["open"] = serde_json::Value::String(o.clone());
+    }
+    if !n.actions.is_empty() {
+        let actions: Vec<serde_json::Value> = n
+            .actions
+            .iter()
+            .take(2)
+            .map(|a| match a {
+                Action::Show { label, path } => serde_json::json!({ "label": label, "kind": "show", "target": path }),
+                Action::Run { label, verb, address } => serde_json::json!({ "label": label, "kind": "run", "verb": verb, "target": address }),
+            })
+            .collect();
+        v["actions"] = serde_json::Value::Array(actions);
     }
     let mut s = v.to_string();
     s.push('\n');
@@ -74,27 +97,36 @@ pub fn offer(n: &Notice) -> bool {
     }
     let Some(session) = session_id() else { return false };
     let name = pipe_name(session);
-    let text = line(n);
+    match ask(&name, line(n)) {
+        // (an island from before the buttons: the same notice without them)
+        Answer::Bad if !n.actions.is_empty() => ask(&name, line(&Notice { actions: Vec::new(), ..n.clone() })) == Answer::Shown,
+        a => a == Answer::Shown,
+    }
+}
+
+/// One exchange with the island, waited for at most [`WAIT`].
+fn ask(name: &str, text: String) -> Answer {
+    let name = name.to_string();
     let (tx, rx) = std::sync::mpsc::channel();
     let spawned = std::thread::Builder::new().name("hypersnip-island".into()).spawn(move || {
         let _ = tx.send(exchange(&name, text.as_bytes()));
     });
     if spawned.is_err() {
-        return false;
+        return Answer::None;
     }
     match rx.recv_timeout(WAIT) {
         Ok(Ok(answer)) => {
             let a = parse_answer(&answer);
             if a != Answer::Shown {
-                log::info!("island: {a:?}; hypersnip's own notice");
+                log::info!("island: {a:?}");
             }
-            a == Answer::Shown
+            a
         }
         // (no pipe is the usual case without rustyfiles' Dock: nothing to log)
-        Ok(Err(_)) => false,
+        Ok(Err(_)) => Answer::None,
         Err(_) => {
             log::info!("island: no answer in time; hypersnip's own notice");
-            false
+            Answer::None
         }
     }
 }
@@ -140,7 +172,7 @@ mod tests {
 
     #[test]
     fn the_line_is_one_json_object_with_the_contract_fields() {
-        let n = Notice { title: "Copied \"x\"".into(), subtitle: "800 × 600".into(), icon: "copy", open: Some("hypersnip:snip/7".into()), ms: 4000 };
+        let n = Notice { title: "Copied \"x\"".into(), subtitle: "800 × 600".into(), icon: "copy", open: Some("hypersnip:snip/7".into()), ms: 4000, actions: Vec::new() };
         let l = line(&n);
         assert!(l.ends_with('\n') && !l[..l.len() - 1].contains('\n'), "one line");
         let v: serde_json::Value = serde_json::from_str(l.trim()).unwrap();
@@ -150,8 +182,22 @@ mod tests {
         assert_eq!(v["icon"], "copy");
         assert_eq!(v["open"], "hypersnip:snip/7");
         assert_eq!(v["ms"], 4000);
-        let none = line(&Notice { open: None, ..n });
+        let none = line(&Notice { open: None, ..n.clone() });
         assert!(serde_json::from_str::<serde_json::Value>(none.trim()).unwrap().get("open").is_none());
+        // with buttons: version 2, at most two, each as the contract has it
+        let acts = Notice {
+            actions: vec![
+                Action::Run { label: "Copy".into(), verb: "copy", address: "hypersnip:snip/7".into() },
+                Action::Show { label: "Show in folder".into(), path: r"C:\a.png".into() },
+                Action::Show { label: "third".into(), path: r"C:\b.png".into() },
+            ],
+            ..n
+        };
+        let v: serde_json::Value = serde_json::from_str(line(&acts).trim()).unwrap();
+        assert_eq!(v["v"], 2);
+        assert_eq!(v["actions"].as_array().unwrap().len(), 2);
+        assert_eq!(v["actions"][0], serde_json::json!({"label": "Copy", "kind": "run", "verb": "copy", "target": "hypersnip:snip/7"}));
+        assert_eq!(v["actions"][1], serde_json::json!({"label": "Show in folder", "kind": "show", "target": r"C:\a.png"}));
     }
 
     #[test]
@@ -197,7 +243,7 @@ mod tests {
                 String::from_utf8(got).unwrap()
             }
         });
-        let n = Notice { title: "GIF saved".into(), subtitle: "a.gif".into(), icon: "video", open: Some(r"C:\a.gif".into()), ms: 4000 };
+        let n = Notice { title: "GIF saved".into(), subtitle: "a.gif".into(), icon: "video", open: Some(r"C:\a.gif".into()), ms: 4000, actions: Vec::new() };
         let answer = exchange(&name, line(&n).as_bytes()).unwrap();
         assert_eq!(parse_answer(&answer), Answer::Shown);
         let sent = t.join().unwrap();
@@ -208,7 +254,7 @@ mod tests {
     #[test]
     #[ignore = "shows a notice on the running Dock"]
     fn real_island_shows_a_notice() {
-        let n = Notice { title: "GIF copied and saved".into(), subtitle: "a test from hypersnip".into(), icon: "video", open: None, ms: 4000 };
+        let n = Notice { title: "GIF copied and saved".into(), subtitle: "a test from hypersnip".into(), icon: "video", open: None, ms: 4000, actions: vec![Action::Show { label: "Show in folder".into(), path: std::env::temp_dir().display().to_string() }] };
         assert!(offer(&n), "the island did not show it");
     }
 }

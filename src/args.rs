@@ -21,6 +21,8 @@ pub struct Args {
     pub open: Option<u64>,
     /// `--toast-activated`: started by Windows for a click on a notification (`win::activator`); the snip to open comes from it.
     pub toast_activated: bool,
+    /// `--copy <address>`: puts that snip or GIF on the clipboard again and ends, no window (`snip::copy`; HyperIsland's Copy button).
+    pub copy: Option<String>,
 }
 
 /// The longest delay a command line may ask for.
@@ -39,6 +41,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Args {
             "--settings" => out.settings = true,
             "--resident" => out.resident = true,
             "--toast-activated" => out.toast_activated = true,
+            "--copy" => out.copy = inline.or_else(|| it.next_if(|v| !v.starts_with("--"))).filter(|v| !v.is_empty()),
             "--open" => {
                 out.open = inline.or_else(|| it.next_if(|v| !v.starts_with("--"))).and_then(|v| crate::snip::kept::parse_uri(&v));
             }

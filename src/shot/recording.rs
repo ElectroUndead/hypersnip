@@ -333,6 +333,10 @@ fn after(result: Result<(PathBuf, bool), String>, handle: WindowHandle<RecorderV
             icon: "video",
             open: Some(path.display().to_string()),
             ms: 4000,
+            actions: vec![
+                crate::win::island::Action::Run { label: text::island_copy().to_string(), verb: "copy", address: crate::snip::copy::file_uri(path) },
+                crate::win::island::Action::Show { label: text::island_show().to_string(), path: path.display().to_string() },
+            ],
         };
         let (tx, rx) = futures::channel::oneshot::channel();
         std::thread::spawn(move || {

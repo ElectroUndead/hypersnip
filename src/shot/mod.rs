@@ -1294,12 +1294,22 @@ fn after_snip(made: finish::Made, on: usize, monitors: Vec<Monitor>, cx: &mut Ap
 fn island_notice(made: &finish::Made) -> crate::win::island::Notice {
     let o = &made.outcome;
     let kept = made.file.as_ref().and_then(|f| crate::snip::kept::keep(f.bytes.as_slice(), f.ext));
+    use crate::win::island::Action;
+    let mut actions = Vec::new();
+    // the buttons: Copy again (the kept copy), and Show in folder when the snip was saved
+    if let Some((id, _)) = &kept {
+        actions.push(Action::Run { label: crate::text::island_copy().to_string(), verb: "copy", address: crate::snip::kept::uri(*id) });
+    }
+    if let Some(Ok(path)) = &o.saved {
+        actions.push(Action::Show { label: crate::text::island_show().to_string(), path: path.display().to_string() });
+    }
     crate::win::island::Notice {
         title: notice::headline_text(plan::headline(o)).to_string(),
         subtitle: notice::subtitle(o, false),
         icon: if o.copied.is_ok() { "copy" } else { "check" },
         open: kept.map(|(id, _)| crate::snip::kept::uri(id)),
         ms: 4000,
+        actions,
     }
 }
 
