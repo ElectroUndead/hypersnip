@@ -38,6 +38,7 @@ pub enum Step {
     Censor(CensorMode),
     /// The toolbar's GIF switch.
     Gif,
+    ConnectSteps(bool),
 }
 
 fn tool_named(n: &str) -> Option<Tool> {
@@ -88,6 +89,7 @@ pub fn parse(text: &str) -> Vec<Step> {
                     "solid" => Some(Step::Censor(CensorMode::Solid)),
                     _ => None,
                 },
+                ("connect_steps", [n]) => Some(Step::ConnectSteps(*n != 0)),
                 ("undo", _) => Some(Step::Command(Command::Undo)),
                 ("redo", _) => Some(Step::Command(Command::Redo)),
                 ("delete", _) => Some(Step::Command(Command::Delete)),
@@ -138,7 +140,7 @@ mod tests {
         );
         assert!(parse("").is_empty());
         assert_eq!(
-            parse("select=0,0,9,9;tool=rect;drag=1,2,3,4;drag=1,2,3,4,1;click=5,6;type=hi, there;colour=1,2,3;size=7;censor=blur;undo;enter;tool=nope"),
+            parse("select=0,0,9,9;tool=rect;drag=1,2,3,4;drag=1,2,3,4,1;click=5,6;type=hi, there;colour=1,2,3;size=7;censor=blur;connect_steps=1;connect_steps=0;undo;enter;tool=nope"),
             vec![
                 Step::Select(Rect::new(0, 0, 9, 9)),
                 Step::Tool(Tool::Rect),
@@ -149,6 +151,8 @@ mod tests {
                 Step::Colour(Color(1, 2, 3)),
                 Step::Size(2),
                 Step::Censor(CensorMode::Blur),
+                Step::ConnectSteps(true),
+                Step::ConnectSteps(false),
                 Step::Command(Command::Undo),
                 Step::Command(Command::Default),
             ]

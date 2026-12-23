@@ -111,6 +111,7 @@ struct Paintable {
     unit: f32,
     /// The ids of the censors whose preview is on show (the others are drawn as a frame).
     patched: Vec<u32>,
+    connect_steps: bool,
 }
 
 /// The layer for the overlay of monitor `m`: censor previews, shapes, text, the selected item's frame, and the handles of the snip.
@@ -130,6 +131,7 @@ pub fn layer(a: &Annot, m: Monitor, win_w: f32, win_h: f32, accent: Hsla) -> imp
         accent,
         unit: doc.unit,
         patched: a.patches.keys().copied().collect(),
+        connect_steps: doc.connect_steps,
     };
     // the clipped space: children are placed in WINDOW coordinates, the clip moves them back
     let mut inner = div().absolute().left(px(-sx)).top(px(-sy)).w(px(win_w)).h(px(win_h));
@@ -239,6 +241,24 @@ fn paint(f: &Paintable, _bounds: Bounds<Pixels>, window: &mut Window) {
     // the outline of the snip: painted whole (the window cuts what lies on another monitor)
     window.paint_quad(outline(sel_b, f.accent, BorderStyle::Solid));
     window.with_content_mask(Some(ContentMask { bounds: sel_b }), |window| {
+        if f.connect_steps {
+            let all: Vec<Item> = f.items.iter().chain(f.draft.iter()).cloned().collect();
+            for (start, end, color, w) in model::step_connectors(&all) {
+                let col = hsla_of(color, 1.0);
+                let shape = model::arrow_shape(start, end, w);
+                let lw = w / s;
+                for (d0, d1) in model::dashed_segments(start, shape.shaft_end, w * 3.0, w * 2.0) {
+                    if let Some(p) = path_of(&[lp(&m, d0), lp(&m, d1)], false, lw) {
+                        window.paint_path(p, col);
+                    }
+                }
+                let mut pb = PathBuilder::fill();
+                pb.add_polygon(&[lp(&m, shape.tip), lp(&m, shape.left), lp(&m, shape.right)], true);
+                if let Ok(p) = pb.build() {
+                    window.paint_path(p, col);
+                }
+            }
+        }
         // The dim of the spotlights goes where the lowest spotlight is in the z-order, as in the file: what was drawn before it is
         // dimmed with the picture, what was drawn after it is not. All spotlights are one dim (what is outside every one of them).
         let holes: Vec<FRect> = f.items.iter().chain(f.draft.iter()).filter_map(|i| if let Kind::Spotlight(r) = &i.kind { Some(*r) } else { None }).collect();

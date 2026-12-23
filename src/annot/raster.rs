@@ -27,7 +27,7 @@ fn stroke(width: f32, cap: LineCap, join: LineJoin) -> Stroke {
 
 /// Draws `items` onto `frame`, which is the pixels of the virtual-screen rectangle whose top-left is `origin`. Returns false when the
 /// frame is not consistent (nothing is touched).
-pub fn render(frame: &mut Frame, origin: (i32, i32), items: &[Item]) -> bool {
+pub fn render(frame: &mut Frame, origin: (i32, i32), items: &[Item], connect_steps: bool) -> bool {
     if !frame.is_consistent() {
         return false;
     }
@@ -53,6 +53,30 @@ pub fn render(frame: &mut Frame, origin: (i32, i32), items: &[Item]) -> bool {
     }
     let first_spot = items.iter().position(|i| matches!(i.kind, Kind::Spotlight(_)));
     let whole = FRect { l: 0.0, t: 0.0, r: w as f32, b: h as f32 };
+    if connect_steps {
+        for (start, end, color, sw) in model::step_connectors(items) {
+            let (start, end) = (local(start), local(end));
+            let shape = model::arrow_shape(start, end, sw);
+            let p = paint(color, 1.0, true);
+            let st = stroke(sw, LineCap::Round, LineJoin::Round);
+            for (d0, d1) in model::dashed_segments(start, shape.shaft_end, sw * 3.0, sw * 2.0) {
+                let mut pb = PathBuilder::new();
+                pb.move_to(d0.0, d0.1);
+                pb.line_to(d1.0, d1.1);
+                if let Some(path) = pb.finish() {
+                    pm.stroke_path(&path, &p, &st, Transform::identity(), None);
+                }
+            }
+            let mut hb = PathBuilder::new();
+            hb.move_to(shape.tip.0, shape.tip.1);
+            hb.line_to(shape.left.0, shape.left.1);
+            hb.line_to(shape.right.0, shape.right.1);
+            hb.close();
+            if let Some(path) = hb.finish() {
+                pm.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
+            }
+        }
+    }
     for (ix, it) in items.iter().enumerate() {
         match &it.kind {
             Kind::Censor { .. } => {}
@@ -248,7 +272,7 @@ mod tests {
         let mut d = doc();
         let it = item(&mut d, Tool::Rect, Kind::Rect(FRect { l: 20.0, t: 20.0, r: 120.0, b: 100.0 }), 4.0);
         let mut f = flat(200, 200, [10, 20, 30]);
-        assert!(render(&mut f, (0, 0), &[it]));
+        assert!(render(&mut f, (0, 0), &[it], false));
         assert_eq!(at(&f, 70, 20), [0, 0, 255], "the top edge: red, B G R order");
         assert_eq!(at(&f, 20, 60), [0, 0, 255], "the left edge");
         assert_eq!(at(&f, 70, 60), [10, 20, 30], "the inside is the picture");
@@ -261,7 +285,7 @@ mod tests {
         let mut d = Doc::new(Rect::new(-300, 50, -100, 250), Rect::new(-1000, 0, 1000, 1000), 1.0, Color(0, 255, 0));
         let it = item(&mut d, Tool::Rect, Kind::Rect(FRect { l: -280.0, t: 70.0, r: -200.0, b: 150.0 }), 4.0);
         let mut f = flat(200, 200, [0, 0, 0]);
-        render(&mut f, (-300, 50), &[it]);
+        render(&mut f, (-300, 50), &[it], false);
         assert_eq!(at(&f, 20, 20 + 40), [0, 255, 0], "left edge at local x = 20, y = 20 + 40");
         assert_eq!(at(&f, 0, 0), [0, 0, 0]);
     }
@@ -274,7 +298,7 @@ mod tests {
         let it = d.new_item(Kind::Line { a: (10.0, 100.0), b: (190.0, 100.0) });
         assert_eq!(it.width, 8.0);
         let mut f = flat(200, 200, [0, 0, 0]);
-        render(&mut f, (0, 0), &[it]);
+        render(&mut f, (0, 0), &[it], false);
         let white_rows = (0..200).filter(|y| at(&f, 100, *y) == [255, 255, 255]).count();
         assert!((7..=9).contains(&white_rows), "{white_rows} rows of the line");
     }
@@ -295,7 +319,7 @@ mod tests {
         c.color = Color(200, 0, 100);
         let line = item(&mut d, Tool::Line, Kind::Line { a: (50.0, 100.0), b: (150.0, 100.0) }, 6.0);
         // the line comes BEFORE the censor in z-order and still shows: censors are applied to the captured pixels
-        render(&mut f, (0, 0), &[line, c]);
+        render(&mut f, (0, 0), &[line, c], false);
         assert_eq!(at(&f, 60, 60), [100, 0, 200], "solid block, B G R");
         assert_eq!(at(&f, 100, 100), [0, 0, 255], "the line, red, over the block");
         assert_eq!(at(&f, 30, 100), [0, 0, 0], "outside the block the picture is as it was");
@@ -308,7 +332,7 @@ mod tests {
         let a = item(&mut d, Tool::Spotlight, Kind::Spotlight(FRect { l: 20.0, t: 20.0, r: 80.0, b: 80.0 }), 3.0);
         let b = item(&mut d, Tool::Spotlight, Kind::Spotlight(FRect { l: 120.0, t: 120.0, r: 180.0, b: 180.0 }), 3.0);
         let mut f = flat(200, 200, [200, 200, 200]);
-        render(&mut f, (0, 0), &[a, b]);
+        render(&mut f, (0, 0), &[a, b], false);
         assert_eq!(at(&f, 50, 50), [200, 200, 200], "inside the first");
         assert_eq!(at(&f, 150, 150), [200, 200, 200], "inside the second");
         let dimmed = at(&f, 100, 100);
@@ -323,7 +347,7 @@ mod tests {
         d.color = Color(0xE5, 0x48, 0x4D);
         let it = item(&mut d, Tool::Number, Kind::Number { at: (100.0, 100.0), n: 7, label: String::new(), label_ext: (0.0, 0.0) }, 20.0);
         let mut f = flat(200, 200, [255, 255, 255]);
-        render(&mut f, (0, 0), &[it]);
+        render(&mut f, (0, 0), &[it], false);
         assert_eq!(at(&f, 100 - 17, 100), [0x4D, 0x48, 0xE5], "the disc's own colour near its edge");
         assert_eq!(at(&f, 100 + 40, 100), [255, 255, 255], "outside the disc");
         // the digit: some pixel inside the disc is white (the digit's colour on this red)
@@ -337,7 +361,7 @@ mod tests {
         d.color = Color(0, 0, 255);
         let it = item(&mut d, Tool::Text, Kind::Text { at: (30.0, 40.0), text: "Hello".into(), ext: (0.0, 0.0) }, 28.0);
         let mut f = flat(200, 200, [255, 255, 255]);
-        render(&mut f, (0, 0), &[it]);
+        render(&mut f, (0, 0), &[it], false);
         let blue = (0..200).flat_map(|y| (0..200).map(move |x| (x, y))).filter(|&(x, y)| at(&f, x, y) == [255, 0, 0]).collect::<Vec<_>>();
         assert!(blue.len() > 40, "{} pure blue pixels", blue.len());
         assert!(blue.iter().all(|&(x, y)| x >= 28 && (38..80).contains(&y)), "all of it at the box: {:?}", blue.iter().min());
@@ -349,7 +373,7 @@ mod tests {
         let mut d = doc();
         let arrow = item(&mut d, Tool::Arrow, Kind::Arrow { a: (20.0, 100.0), b: (160.0, 100.0) }, 5.0);
         let mut f = flat(200, 200, [255, 255, 255]);
-        render(&mut f, (0, 0), std::slice::from_ref(&arrow));
+        render(&mut f, (0, 0), std::slice::from_ref(&arrow), false);
         let shape = model::arrow_shape((20.0, 100.0), (160.0, 100.0), 5.0);
         assert!((shape.left.1 - 100.0).abs() > 3.0 && (shape.right.1 - 100.0).abs() > 3.0, "the head is wider than the shaft");
         // just behind the tip the head is much taller than the shaft
@@ -360,7 +384,7 @@ mod tests {
         // a marker over white is a lighter red, not the red itself
         let mut f2 = flat(200, 200, [255, 255, 255]);
         let mk = item(&mut d, Tool::Marker, Kind::Marker(vec![(20.0, 100.0), (120.0, 100.0)]), 4.0);
-        render(&mut f2, (0, 0), &[mk]);
+        render(&mut f2, (0, 0), &[mk], false);
         let p = at(&f2, 70, 100);
         assert!(p[0] > 100 && p[0] < 255 && p[2] == 255 && p[1] == p[0], "translucent: {p:?}");
     }
@@ -368,10 +392,10 @@ mod tests {
     #[test]
     fn nothing_is_touched_for_an_inconsistent_frame_or_no_items() {
         let mut bad = Frame { width: 4, height: 4, bgra: vec![1; 10] };
-        assert!(!render(&mut bad, (0, 0), &[]));
+        assert!(!render(&mut bad, (0, 0), &[], false));
         let mut f = flat(10, 10, [5, 6, 7]);
         let before = f.clone();
-        assert!(render(&mut f, (0, 0), &[]));
+        assert!(render(&mut f, (0, 0), &[], false));
         assert_eq!(f, before);
     }
 
@@ -384,7 +408,7 @@ mod tests {
         let ext = model::text_extent(&label, model::step_label_font(r));
         let it = item(&mut d, Tool::Number, Kind::Number { at: (40.0, 100.0), n: 2, label: label.clone(), label_ext: ext }, r);
         let mut f = flat(200, 200, [255, 255, 255]);
-        render(&mut f, (0, 0), &[it]);
+        render(&mut f, (0, 0), &[it], false);
         // inside the pill to the right of the disc: red fill
         assert_eq!(at(&f, 40 + 20, 100 - 12), [0x4D, 0x48, 0xE5], "pill body is marker colour");
         // contrasting white pixels for the label text to the right of the disc
@@ -395,5 +419,24 @@ mod tests {
         assert!(white_label > 10, "label has {white_label} contrasting white pixels");
         // far right outside the pill is untouched background
         assert_eq!(at(&f, 190, 100), [255, 255, 255]);
+    }
+
+    #[test]
+    fn step_connectors_paint_between_steps_only_when_enabled() {
+        let mut d = doc();
+        d.color = Color(255, 0, 0);
+        let s1 = item(&mut d, Tool::Number, Kind::Number { at: (40.0, 100.0), n: 1, label: String::new(), label_ext: (0.0, 0.0) }, 15.0);
+        let s2 = item(&mut d, Tool::Number, Kind::Number { at: (160.0, 100.0), n: 2, label: String::new(), label_ext: (0.0, 0.0) }, 15.0);
+        let items = [s1, s2];
+
+        let mut f_off = flat(200, 200, [255, 255, 255]);
+        assert!(render(&mut f_off, (0, 0), &items, false));
+        let painted_off = (60..140).filter(|&x| at(&f_off, x, 100) != [255, 255, 255]).count();
+        assert_eq!(painted_off, 0, "space between steps untouched when connect_steps is false");
+
+        let mut f_on = flat(200, 200, [255, 255, 255]);
+        assert!(render(&mut f_on, (0, 0), &items, true));
+        let painted_on = (60..140).filter(|&x| at(&f_on, x, 100) != [255, 255, 255]).count();
+        assert!(painted_on > 10, "connector pixels painted between steps when connect_steps is true: {painted_on}");
     }
 }

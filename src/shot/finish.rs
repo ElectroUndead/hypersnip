@@ -79,16 +79,17 @@ impl Made {
 /// The steps without annotations (what the tests of the cut, the formats and the file run).
 #[cfg(test)]
 pub fn process(parts: &[Part<'_>], region: Rect, save_dir: Option<&Path>, clip: &mut dyn ClipApi, now: &LocalTime, out: &Output) -> Made {
-    process_items(parts, region, &[], save_dir, clip, now, out)
+    process_items(parts, region, &[], false, save_dir, clip, now, out)
 }
 
 /// The steps. `items`: the annotations, drawn onto the cut at the capture's own pixels before anything is made of it. `save_dir`:
 /// `Some` writes the file there too (the setting that saves every snip).
-pub fn process_items(parts: &[Part<'_>], region: Rect, items: &[Item], save_dir: Option<&Path>, clip: &mut dyn ClipApi, now: &LocalTime, out: &Output) -> Made {
+#[allow(clippy::too_many_arguments)]
+pub fn process_items(parts: &[Part<'_>], region: Rect, items: &[Item], connect_steps: bool, save_dir: Option<&Path>, clip: &mut dyn ClipApi, now: &LocalTime, out: &Output) -> Made {
     let Some(mut frame) = crop_parts(parts, region) else {
         return Made { outcome: Outcome { size: None, copied: Err("the region could not be cut".into()), saved: None, has_png: false }, file: None };
     };
-    if !crate::annot::raster::render(&mut frame, (region.left, region.top), items) {
+    if !crate::annot::raster::render(&mut frame, (region.left, region.top), items, connect_steps) {
         log::warn!("snip: the annotations could not be drawn; the picture goes without them");
     }
     let size = (frame.width, frame.height);
@@ -146,13 +147,13 @@ impl ClipApi for NullClipboard {
 }
 
 /// The real thing, for a thread of its own: the clipboard, the folder and the clock are the system's.
-pub fn run(sources: &[Source], region: Rect, items: &[Item], settings: &Settings, out: &Output) -> Made {
+pub fn run(sources: &[Source], region: Rect, items: &[Item], connect_steps: bool, settings: &Settings, out: &Output) -> Made {
     let parts: Vec<Part<'_>> = sources.iter().map(Source::part).collect();
     let dir = if settings.autosave { settings.save_folder() } else { None };
     let now = crate::snip::save::local_time();
     #[cfg(debug_assertions)]
     if crate::testhook::no_clipboard() {
-        let made = process_items(&parts, region, items, dir.as_deref(), &mut NullClipboard, &now, out);
+        let made = process_items(&parts, region, items, connect_steps, dir.as_deref(), &mut NullClipboard, &now, out);
         // (a test run reads the result from a file it names: the clipboard is not touched)
         if let (Some(path), Some(f)) = (std::env::var_os("HYPERSNIP_TEST_OUT"), &made.file) {
             let _ = std::fs::write(path, f.bytes.as_slice());
@@ -160,8 +161,8 @@ pub fn run(sources: &[Source], region: Rect, items: &[Item], settings: &Settings
         return made;
     }
     match SystemClipboard::new() {
-        Ok(mut clip) => process_items(&parts, region, items, dir.as_deref(), &mut clip, &now, out),
-        Err(e) => process_items(&parts, region, items, dir.as_deref(), &mut NoClipboard(e), &now, out),
+        Ok(mut clip) => process_items(&parts, region, items, connect_steps, dir.as_deref(), &mut clip, &now, out),
+        Err(e) => process_items(&parts, region, items, connect_steps, dir.as_deref(), &mut NoClipboard(e), &now, out),
     }
 }
 
@@ -265,7 +266,7 @@ mod tests {
         let mut it = d.new_item(Kind::Rect(FRect { l: -80.0, t: 20.0, r: -40.0, b: 50.0 }));
         it.width = 4.0;
         let mut clip = Fake::default();
-        let made = process_items(&[part], region, &[it], None, &mut clip, &NOW, &out());
+        let made = process_items(&[part], region, &[it], false, None, &mut clip, &NOW, &out());
         assert_eq!(made.outcome.size, Some((60, 50)), "the file is the size of the region: annotations do not grow it");
         let png = made.file.unwrap().bytes;
         let img = image::load_from_memory_with_format(&png, image::ImageFormat::Png).unwrap().to_rgb8();

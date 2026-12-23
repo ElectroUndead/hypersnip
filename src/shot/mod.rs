@@ -635,6 +635,14 @@ pub(crate) fn test_step(step: crate::testhook::Step, cx: &mut App) {
         Step::Colour(c) => annot_do(BarAction::Colour(c), cx),
         Step::Size(ix) => annot_do(BarAction::Size(ix), cx),
         Step::Censor(m) => annot_do(BarAction::Censor(m), cx),
+        Step::ConnectSteps(on) => {
+            state.update(cx, |s, cx| {
+                if let Some(a) = s.annot.as_mut() {
+                    a.doc.set_connect_steps(on);
+                }
+                cx.notify();
+            });
+        }
     }
 }
 
@@ -918,6 +926,15 @@ pub(crate) fn annot_do(action: BarAction, cx: &mut App) {
             });
             annot_after(cx);
         }
+        BarAction::ToggleConnectSteps => {
+            state.update(cx, |s, cx| {
+                if let Some(a) = s.annot.as_mut() {
+                    a.doc.toggle_connect_steps();
+                }
+                cx.notify();
+            });
+            annot_after(cx);
+        }
     }
 }
 
@@ -928,15 +945,15 @@ fn finish_annot(how: Finish, cx: &mut App) {
         let a = s.annot.as_mut()?;
         a.doc.finish_edit();
         a.gesture.abort(&mut a.doc);
-        Some((a.doc.sel, a.doc.items.clone()))
+        Some((a.doc.sel, a.doc.items.clone(), a.doc.connect_steps))
     });
-    let Some((region, items)) = taken else { return };
+    let Some((region, items, connect_steps)) = taken else { return };
     let autosave = match how {
         Finish::Default => None,
         Finish::CopyOnly => Some(false),
         Finish::Save => Some(true),
     };
-    take_items(region, items, autosave, cx);
+    take_items(region, items, connect_steps, autosave, cx);
 }
 
 /// The overlay's windows close and the session ends. Returns what it held, so that the caller can still use its state.
@@ -1013,12 +1030,12 @@ pub(crate) fn ui_font(cx: &App) -> gpui::SharedString {
 
 /// The user took `region` (device px of the virtual screen) as it is: the overlay goes away at once and the rest happens on a thread.
 fn take(region: Rect, cx: &mut App) {
-    take_items(region, Vec::new(), None, cx);
+    take_items(region, Vec::new(), false, None, cx);
 }
 
 /// The snip is finished: `region` with `items` drawn on it. `autosave`: `Some` overrides the setting that saves every snip (Ctrl+C
 /// copies only, Ctrl+S saves too; Enter leaves it to the setting).
-fn take_items(region: Rect, items: Vec<Item>, autosave: Option<bool>, cx: &mut App) {
+fn take_items(region: Rect, items: Vec<Item>, connect_steps: bool, autosave: Option<bool>, cx: &mut App) {
     let Some(session) = close_session(cx) else { return };
     let (sources, monitors) = {
         let st = session.state.read(cx);
@@ -1038,7 +1055,7 @@ fn take_items(region: Rect, items: Vec<Item>, autosave: Option<bool>, cx: &mut A
     work_begin();
     let (tx, rx) = futures::channel::oneshot::channel();
     let spawned = std::thread::Builder::new().name("hypersnip-copy".into()).spawn(move || {
-        let made = finish::run(&sources, region, &items, &settings, &out);
+        let made = finish::run(&sources, region, &items, connect_steps, &settings, &out);
         // (the pictures go with this thread: the memory is back before the notice has been read)
         drop(sources);
         let _ = tx.send(made);

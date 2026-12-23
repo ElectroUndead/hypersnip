@@ -28,6 +28,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Pixelate", "Pixelate"),
     ("Blur", "Blur"),
     ("Solid block", "Solid block"),
+    ("Connect steps", "Connect steps"),
     ("Thin", "Thin"),
     ("Medium", "Medium"),
     ("Thick", "Thick"),
