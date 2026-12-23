@@ -203,4 +203,12 @@ mod tests {
         let sent = t.join().unwrap();
         assert_eq!(sent, line(&n), "the island gets the line as written");
     }
+
+    /// Shows a notice on the real island of this PC (rustyfiles' Dock with HyperIsland on). Run by hand: `cargo test real_island -- --ignored`.
+    #[test]
+    #[ignore = "shows a notice on the running Dock"]
+    fn real_island_shows_a_notice() {
+        let n = Notice { title: "GIF copied and saved".into(), subtitle: "a test from hypersnip".into(), icon: "video", open: None, ms: 4000 };
+        assert!(offer(&n), "the island did not show it");
+    }
 }
