@@ -74,9 +74,10 @@ impl RecorderView {
 
     /// Shown in its place: a redraw ten times a second while the seconds run (and to close it once the end has been read).
     ///
-    /// NO GLASS on this panel: where HyperGlass works through a Windows.Graphics.Capture session, the engine makes its windows visible
-    /// to screen capture again (so rustyfiles' own windows show in screenshots), which would put the panel into the clip it records
-    /// (seen on 2026-12-23). The panel keeps the plain card fill and stays out of capture.
+    /// NO GLASS on this panel while it records: where HyperGlass works through a Windows.Graphics.Capture session, the engine makes
+    /// its windows visible to screen capture again (so rustyfiles' own windows show in screenshots), which would put the panel into the
+    /// clip it records (seen on 2026-12-23). The panel keeps the plain card fill and stays out of capture until the recording is over;
+    /// `finish` gives it the glass then, as the snip's notice has it.
     fn begin(&mut self, cx: &mut Context<Self>) {
         self._tick = Some(cx.spawn(async move |this, cx| {
             loop {
@@ -112,6 +113,13 @@ impl RecorderView {
             }
         };
         self.ended_at = Some(Instant::now());
+        // The frames are all taken now, so the glass can no longer get into the clip: the panel that says where the GIF went is drawn
+        // like the snip's notice, with HyperGlass when rustyfiles is on it (without it, GIF notices were the plain card while snip
+        // notices had the glass).
+        if self._watch.is_none() {
+            self.popup = PopupGlass::start(self.hwnd, &crate::look::current(cx));
+            self._watch = Some(bar::watch(cx, |v: &mut RecorderView| &mut v.popup));
+        }
         cx.notify();
     }
 
