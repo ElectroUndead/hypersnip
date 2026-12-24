@@ -62,4 +62,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "HyperSnip $v" --prerelease --notes "HyperSnip $v (experimental), the rustyfiles add-on for screen snips. Installed from rustyfiles' Settings > Add-ons." hypersnip-*.zip hypersnip-*.zip.sha256
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "hypersnip $v" --prerelease --notes "hypersnip $v (experimental), the rustyfiles add-on for screen snips. Installed from rustyfiles' Settings > Add-ons." hypersnip-*.zip hypersnip-*.zip.sha256

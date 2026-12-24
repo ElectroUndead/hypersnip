@@ -9,14 +9,28 @@ use crate::rect::Rect;
 use crate::snip::clip::Written;
 use crate::snip::geom::Monitor;
 
-/// The toolbar's size, logical px.
-pub const TOOLBAR_W: f32 = 404.0;
+/// The toolbar's height, logical px. Its width is [`toolbar_width`]: what its parts take, with no room left over.
 pub const TOOLBAR_H: f32 = 52.0;
+/// The toolbar without its three labels, logical px, as `toolbar.rs` lays it out: 10 in front, the logo 24, then eight gaps of 6 between
+/// the logo, the track, the line, the GIF switch, its length (52), the tools button, the settings button and the close button (36 each),
+/// the line 1 with 4 on each side,
+/// 7 at the end; the track 1 + 3 inside its border on each side, 2 between the modes, and each mode 12 + 16 (icon) + 7 + 12 around its
+/// label and its own border of 1 on each side (left out, the bar came out 6 px narrow and the close button was cut at the edge).
+pub const TOOLBAR_FIXED: f32 = 10.0 + 24.0 + 6.0 * 7.0 + 9.0 + 4.0 * 36.0 + 52.0 + 7.0 + (2.0 * 4.0 + 2.0 * 2.0) + 3.0 * (12.0 + 16.0 + 7.0 + 12.0 + 2.0);
+
+/// The toolbar's width for labels that are `labels` logical px wide together (measured in the toolbar's font).
+pub fn toolbar_width(labels: f32) -> f32 {
+    TOOLBAR_FIXED + labels.max(0.0).ceil() + 2.0
+}
 /// The gap between the top of the monitor and the toolbar, logical px.
 pub const TOOLBAR_TOP: f32 = 20.0;
 
-/// The annotation bar's size, logical px (two rows), and its gap to the snip.
-pub const ANNOT_BAR_W: f32 = 672.0;
+/// The annotation bar's size, logical px (two rows), and its gap to the snip. Its width is that of its widest row, the second with a
+/// picked colour: 8 on each side; ten swatches of 24 with 1 between them (249); three sizes of 32 with 2 between (100); undo, redo,
+/// copy, save, save as, pin, OCR and close (8 of 32, 8 gaps of 2 and a line of 9: 281); two lines of 9; four gaps of 6 between the
+/// groups. 688 in all, 690 with a pixel of room on each side. (The first row is narrower: 13 tools, 553 with the censor's choices.)
+/// It was 740, and 60 to 80 px stood empty at the right of both rows.
+pub const ANNOT_BAR_W: f32 = 690.0;
 pub const ANNOT_BAR_H: f32 = 88.0;
 pub const ANNOT_BAR_GAP: f32 = 12.0;
 
@@ -39,10 +53,10 @@ fn centred(across: &Rect, y: i32, w: f32, h: f32, scale: f32) -> Rect {
     Rect::new(left, y, left + dw, y + dh)
 }
 
-/// The toolbar: centred at the top of the monitor.
-pub fn toolbar_rect(m: &Monitor) -> Rect {
+/// The toolbar, `width` logical px wide: centred at the top of the monitor.
+pub fn toolbar_rect(m: &Monitor, width: f32) -> Rect {
     let s = scale_of(m);
-    centred(&m.rect, m.rect.top + (TOOLBAR_TOP * s).round() as i32, TOOLBAR_W, TOOLBAR_H, s)
+    centred(&m.rect, m.rect.top + (TOOLBAR_TOP * s).round() as i32, width, TOOLBAR_H, s)
 }
 
 /// The notice: centred above the bottom of the monitor's work area. A work area that is missing or empty falls back to the monitor.
@@ -60,6 +74,29 @@ pub fn notice_rect(m: &Monitor, work: &Rect) -> Rect {
 pub fn annot_bar_rect(sel: &Rect, m: &Monitor) -> Rect {
     let s = scale_of(m);
     let (w, h, gap) = ((ANNOT_BAR_W * s).round() as i32, (ANNOT_BAR_H * s).round() as i32, (ANNOT_BAR_GAP * s).round() as i32);
+    let w = w.min(m.rect.width());
+    let mid = (sel.left + sel.right) / 2;
+    let left = (mid - w / 2).clamp(m.rect.left, (m.rect.right - w).max(m.rect.left));
+    let below = sel.bottom + gap;
+    let above = sel.top - gap - h;
+    let top = if below + h <= m.rect.bottom {
+        below
+    } else if above >= m.rect.top {
+        above
+    } else {
+        (sel.bottom - gap - h).clamp(m.rect.top, (m.rect.bottom - h).max(m.rect.top))
+    };
+    Rect::new(left, top, left + w, top + h)
+}
+
+/// The GIF recording's panel (logical px) and its place: beside the region like the annotation bar (below it, above it, else inside its
+/// bottom); it is kept out of the recording, so standing inside the region does no harm.
+pub const RECORDER_W: f32 = 380.0;
+pub const RECORDER_H: f32 = 56.0;
+
+pub fn recorder_rect(sel: &Rect, m: &Monitor) -> Rect {
+    let s = scale_of(m);
+    let (w, h, gap) = ((RECORDER_W * s).round() as i32, (RECORDER_H * s).round() as i32, (ANNOT_BAR_GAP * s).round() as i32);
     let w = w.min(m.rect.width());
     let mid = (sel.left + sel.right) / 2;
     let left = (mid - w / 2).clamp(m.rect.left, (m.rect.right - w).max(m.rect.left));
@@ -171,6 +208,11 @@ pub fn headline(o: &Outcome) -> Headline {
         (true, false, true) => Headline::SavedOnly,
         (true, false, false) => Headline::NotCopied,
     }
+}
+
+/// Whether the snip went as asked: copied, and saved if it was to be saved. Only such a snip may end without the notice.
+pub fn went_well(o: &Outcome) -> bool {
+    o.size.is_some() && o.copied.is_ok() && !matches!(o.saved, Some(Err(_)))
 }
 
 /// Whether the notice offers `Save`: there is a picture to write and it has not been written (a snip saved without asking is not
@@ -302,15 +344,15 @@ mod tests {
 
     #[test]
     fn the_toolbar_is_centred_at_the_top_in_device_pixels() {
-        let r = toolbar_rect(&mon(0, 0, 1920, 1080, 1.0));
-        assert_eq!((r.width(), r.height()), (404, 52));
-        assert_eq!(r.left, (1920 - 404) / 2);
+        let r = toolbar_rect(&mon(0, 0, 1920, 1080, 1.0), 420.0);
+        assert_eq!((r.width(), r.height()), (420, 52));
+        assert_eq!(r.left, (1920 - 420) / 2);
         assert_eq!(r.top, 20);
         // 150 %: everything is 1.5 times larger in device pixels, and the gap too
-        let r = toolbar_rect(&mon(-2560, -400, 0, 1040, 1.5));
-        assert_eq!((r.width(), r.height()), (606, 78));
+        let r = toolbar_rect(&mon(-2560, -400, 0, 1040, 1.5), 420.0);
+        assert_eq!((r.width(), r.height()), (630, 78));
         assert_eq!(r.top, -400 + 30);
-        assert_eq!(r.left, -2560 + (2560 - 606) / 2);
+        assert_eq!(r.left, -2560 + (2560 - 630) / 2);
         assert!(r.right <= 0 && r.left >= -2560, "inside its own monitor, which has a negative origin");
     }
 
@@ -333,8 +375,16 @@ mod tests {
 
     #[test]
     fn a_nonsense_scale_is_one() {
-        let r = toolbar_rect(&mon(0, 0, 1000, 500, 0.0));
-        assert_eq!(r.width(), 404);
+        let r = toolbar_rect(&mon(0, 0, 1000, 500, 0.0), 420.0);
+        assert_eq!(r.width(), 420);
+    }
+
+    #[test]
+    fn the_toolbar_is_as_wide_as_its_parts() {
+        assert_eq!(toolbar_width(0.0), TOOLBAR_FIXED + 2.0);
+        assert_eq!(toolbar_width(130.2), TOOLBAR_FIXED + 131.0 + 2.0, "a part pixel is a whole one");
+        // longer labels (another language) widen it by just as much
+        assert_eq!(toolbar_width(200.0) - toolbar_width(130.0), 70.0);
     }
 
     #[test]
@@ -412,6 +462,15 @@ mod tests {
         assert_eq!(headline(&outcome(true, false, Some(true), true)), Headline::SavedOnly);
         assert_eq!(headline(&outcome(true, false, None, true)), Headline::NotCopied);
         assert_eq!(headline(&outcome(false, false, None, false)), Headline::Failed);
+    }
+
+    #[test]
+    fn only_a_snip_that_went_as_asked_may_end_without_the_notice() {
+        assert!(went_well(&outcome(true, true, None, true)));
+        assert!(went_well(&outcome(true, true, Some(true), true)));
+        assert!(!went_well(&outcome(true, true, Some(false), true)), "the save failed");
+        assert!(!went_well(&outcome(true, false, Some(true), true)), "the clipboard failed");
+        assert!(!went_well(&outcome(false, false, None, false)), "no picture");
     }
 
     #[test]

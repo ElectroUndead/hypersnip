@@ -24,11 +24,14 @@ pub enum BarAction {
     NumberStep(i32),
     NumberReset,
     NumberStyle(NumberStyle),
+    ToggleConnectSteps,
     Undo,
     Redo,
     Copy,
     Save,
+    SaveAs,
     Pin,
+    Ocr,
     Close,
 }
 
@@ -137,11 +140,22 @@ impl Render for AnnotBarView {
         let (look, surface) = bar::look_of(cx);
         let c = Colors::of(&look);
         let fill = self.popup.fill(&look, surface);
-        let (tool, color, custom, size, censor_mode, number_next, number_style, can_undo, can_redo) = {
+        let (tool, color, custom, size, censor_mode, number_next, number_style, connect_steps, can_undo, can_redo) = {
             let st = self.state.read(cx);
             match st.annot.as_ref() {
-                Some(a) => (a.doc.tool, a.doc.color, a.doc.custom, a.doc.size, a.doc.censor, a.doc.next_number(), a.doc.number_style, a.doc.can_undo(), a.doc.can_redo()),
-                None => (Tool::Select, STANDARD[0], None, 1, CensorMode::Pixelate, 1, NumberStyle::Digits, false, false),
+                Some(a) => (
+                    a.doc.tool,
+                    a.doc.color,
+                    a.doc.custom,
+                    a.doc.size,
+                    a.doc.censor,
+                    a.doc.next_number(),
+                    a.doc.number_style,
+                    a.doc.connect_steps,
+                    a.doc.can_undo(),
+                    a.doc.can_redo(),
+                ),
+                None => (Tool::Select, STANDARD[0], None, 1, CensorMode::Pixelate, 1, NumberStyle::Digits, false, false, false),
             }
         };
         let accent_rgb = {
@@ -207,7 +221,8 @@ impl Render for AnnotBarView {
                         .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(text::number_style()).build(w, cx))
                         .child(style_label)
                         .on_click(cx.listener(move |_, _, _, cx| cx.defer(move |cx| super::annot_do(BarAction::NumberStyle(next_style), cx)))),
-                );
+                )
+                .child(icon_button("annot-connect-steps", IconName::ArrowUpRight, text::number_connect_tip().into(), connect_steps, true, &c, BarAction::ToggleConnectSteps, cx));
         }
 
         let mut colours = h_flex().gap(px(1.)).items_center();
@@ -249,7 +264,9 @@ impl Render for AnnotBarView {
             .child(sep(&c))
             .child(icon_button("annot-copy", IconName::Copy, text::copy().into(), false, true, &c, BarAction::Copy, cx))
             .child(icon_button("annot-save", IconName::Save, text::save_tip().into(), false, true, &c, BarAction::Save, cx))
+            .child(icon_button("annot-save-as", IconName::FolderOpen, text::save_as_tip().into(), false, true, &c, BarAction::SaveAs, cx))
             .child(icon_button("annot-pin", IconName::Pin, text::pin().into(), false, true, &c, BarAction::Pin, cx))
+            .child(icon_button("annot-ocr", IconName::FileText, text::ocr_tip().into(), false, true, &c, BarAction::Ocr, cx))
             .child(icon_button("annot-close", IconName::X, text::close_tip().into(), false, true, &c, BarAction::Close, cx));
 
         div()

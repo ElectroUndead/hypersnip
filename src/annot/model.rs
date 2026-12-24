@@ -171,7 +171,7 @@ pub enum Kind {
     Text { at: PtF, text: String, ext: (f32, f32) },
     Pencil(Vec<PtF>),
     Marker(Vec<PtF>),
-    Number { at: PtF, n: u32, style: NumberStyle },
+    Number { at: PtF, n: u32, style: NumberStyle, label: String, label_ext: (f32, f32) },
     Censor { r: FRect, mode: CensorMode },
     Spotlight(FRect),
 }
@@ -208,6 +208,28 @@ pub fn text_extent(text: &str, em: f32) -> (f32, f32) {
     (w.max(em * 0.5), h)
 }
 
+/// The font size of a numbered marker's optional label, in device px.
+pub fn step_label_font(radius: f32) -> f32 {
+    (radius * 0.95).max(11.0)
+}
+
+/// The unified rounded capsule rect for a numbered marker with a label (or while editing its label).
+/// Returns `None` when the marker has no label and is not being edited.
+pub fn step_label_pill(at: PtF, radius: f32, label: &str, label_ext: (f32, f32), editing: bool) -> Option<FRect> {
+    if label.is_empty() && !editing {
+        return None;
+    }
+    let pad_left = radius * 0.35;
+    let pad_right = radius * 0.65;
+    let text_w = if label.is_empty() { step_label_font(radius) * 0.6 } else { label_ext.0 };
+    Some(FRect {
+        l: at.0 - radius,
+        t: at.1 - radius,
+        r: at.0 + radius + pad_left + text_w + pad_right,
+        b: at.1 + radius,
+    })
+}
+
 impl Item {
     /// The area the item covers, with its stroke (for the handles' box, hit-testing and the selection frame).
     pub fn bounds(&self) -> FRect {
@@ -227,7 +249,10 @@ impl Item {
             Kind::Censor { r, .. } => *r,
             Kind::Text { at, ext, .. } => FRect { l: at.0, t: at.1, r: at.0 + ext.0, b: at.1 + ext.1 },
             Kind::Pencil(v) | Kind::Marker(v) => pts(v),
-            Kind::Number { at, .. } => FRect { l: at.0 - self.width, t: at.1 - self.width, r: at.0 + self.width, b: at.1 + self.width },
+            Kind::Number { at, label, label_ext, .. } => {
+                step_label_pill(*at, self.width, label, *label_ext, false)
+                    .unwrap_or(FRect { l: at.0 - self.width, t: at.1 - self.width, r: at.0 + self.width, b: at.1 + self.width })
+            }
         };
         r.inflate(pad)
     }
@@ -257,7 +282,10 @@ impl Item {
             Kind::Text { .. } | Kind::Censor { .. } | Kind::Spotlight(_) => self.bounds().inflate(tol).contains(p),
             Kind::Pencil(v) => polyline_hit(v, p, half + tol),
             Kind::Marker(v) => polyline_hit(v, p, half * MARKER_FACTOR + tol),
-            Kind::Number { at, .. } => ((p.0 - at.0).powi(2) + (p.1 - at.1).powi(2)).sqrt() <= self.width + tol,
+            Kind::Number { at, label, label_ext, .. } => {
+                ((p.0 - at.0).powi(2) + (p.1 - at.1).powi(2)).sqrt() <= self.width + tol
+                    || step_label_pill(*at, self.width, label, *label_ext, false).is_some_and(|pill| pill.inflate(tol).contains(p))
+            }
         }
     }
 
@@ -272,7 +300,9 @@ impl Item {
             Kind::Text { at, text, ext } => Kind::Text { at: mv(*at), text: text.clone(), ext: *ext },
             Kind::Pencil(v) => Kind::Pencil(v.iter().map(|p| mv(*p)).collect()),
             Kind::Marker(v) => Kind::Marker(v.iter().map(|p| mv(*p)).collect()),
-            Kind::Number { at, n, style } => Kind::Number { at: mv(*at), n: *n, style: *style },
+            Kind::Number { at, n, style, label, label_ext } => {
+                Kind::Number { at: mv(*at), n: *n, style: *style, label: label.clone(), label_ext: *label_ext }
+            }
             Kind::Censor { r, mode } => Kind::Censor { r: r.translate(d), mode: *mode },
             Kind::Spotlight(r) => Kind::Spotlight(r.translate(d)),
         };
@@ -395,6 +425,71 @@ pub fn arrow_shape(a: PtF, b: PtF, width: f32) -> ArrowShape {
     ArrowShape { shaft_end: (b.0 - ux * head * 0.8, b.1 - uy * head * 0.8), tip: b, left: (base.0 - uy * half, base.1 + ux * half), right: (base.0 + uy * half, base.1 - ux * half) }
 }
 
+/// Connector arrows between consecutive numbered markers (`1 -> 2 -> 3`), trimmed to their circle edges.
+/// Overlapping or nearly-touching circles are skipped.
+pub fn step_connectors(items: &[Item]) -> Vec<(PtF, PtF, Color, f32)> {
+    let mut steps: Vec<(u32, PtF, f32, Color, Option<FRect>)> = items
+        .iter()
+        .filter_map(|it| match &it.kind {
+            Kind::Number { at, n, label, label_ext, .. } => Some((*n, *at, it.width, it.color, step_label_pill(*at, it.width, label, *label_ext, false))),
+            _ => None,
+        })
+        .collect();
+    steps.sort_by_key(|s| s.0);
+    let mut out = Vec::new();
+    for pair in steps.windows(2) {
+        let (_, a_at, a_w, a_col, a_pill) = pair[0];
+        let (_, b_at, b_w, _, b_pill) = pair[1];
+        let (dx, dy) = (b_at.0 - a_at.0, b_at.1 - a_at.1);
+        let dist = (dx * dx + dy * dy).sqrt();
+        if dist > f32::EPSILON {
+            let (ux, uy) = (dx / dist, dy / dist);
+            // a labeled marker reaches further to its right than its circle: the arrow stops at the pill, not hidden under it
+            let a_out = step_exit(a_at, a_w, a_pill, (ux, uy));
+            let b_out = step_exit(b_at, b_w, b_pill, (-ux, -uy));
+            if dist <= a_out + b_out + 6.0 {
+                continue;
+            }
+            let start = (a_at.0 + ux * (a_out + 2.0), a_at.1 + uy * (a_out + 2.0));
+            let end = (b_at.0 - ux * (b_out + 2.0), b_at.1 - uy * (b_out + 2.0));
+            let stroke_w = (a_w * 0.18).max(2.0);
+            out.push((start, end, a_col, stroke_w));
+        }
+    }
+    out
+}
+
+/// How far the ray from a marker's centre along the unit vector `dir` stays inside the marker (its circle, or its label pill).
+fn step_exit(at: PtF, radius: f32, pill: Option<FRect>, dir: PtF) -> f32 {
+    match pill {
+        Some(p) if dir.0 > 0.0 => {
+            let side = (p.r - at.0) / dir.0;
+            let cap = if dir.1 == 0.0 { f32::INFINITY } else { radius / dir.1.abs() };
+            side.min(cap).max(radius)
+        }
+        _ => radius,
+    }
+}
+
+/// Splits segment `a -> b` into dash segments of length `dash` separated by `gap`.
+pub fn dashed_segments(a: PtF, b: PtF, dash: f32, gap: f32) -> Vec<(PtF, PtF)> {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len = (dx * dx + dy * dy).sqrt();
+    if len <= f32::EPSILON || dash <= 0.0 {
+        return Vec::new();
+    }
+    let (ux, uy) = (dx / len, dy / len);
+    let step = dash + gap.max(0.0);
+    let mut out = Vec::new();
+    let mut pos = 0.0;
+    while pos < len {
+        let end = (pos + dash).min(len);
+        out.push(((a.0 + ux * pos, a.1 + uy * pos), (a.0 + ux * end, a.1 + uy * end)));
+        pos += step;
+    }
+    out
+}
+
 /// The distance from `p` to the segment `a`-`b`.
 pub fn dist_to_segment(p: PtF, a: PtF, b: PtF) -> f32 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
@@ -500,6 +595,8 @@ pub struct Doc {
     /// Next step number to place with the Number tool.
     pub number_next: u32,
     pub number_style: NumberStyle,
+    /// Whether consecutive numbered markers (`1 -> 2 -> 3`) are linked with dashed connector arrows.
+    pub connect_steps: bool,
     /// The item being drawn now (not in `items` until the button comes up).
     pub draft: Option<Item>,
     /// The rectangle the crop tool is dragging (the snip's rectangle becomes it when the button comes up).
@@ -529,6 +626,7 @@ impl Doc {
             censor: CensorMode::Pixelate,
             number_next: 1,
             number_style: NumberStyle::Digits,
+            connect_steps: false,
             draft: None,
             crop_draft: None,
             editing: None,
@@ -782,8 +880,14 @@ impl Doc {
             self.push_undo();
             if let Some(i) = self.item_mut(id) {
                 i.width = w;
-                if let Kind::Text { text, ext, .. } = &mut i.kind {
-                    *ext = text_extent(text, w);
+                match &mut i.kind {
+                    Kind::Text { text, ext, .. } => {
+                        *ext = text_extent(text, w);
+                    }
+                    Kind::Number { label, label_ext, .. } => {
+                        *label_ext = if label.is_empty() { (0.0, 0.0) } else { text_extent(label, step_label_font(w)) };
+                    }
+                    _ => {}
                 }
             }
         }
@@ -799,6 +903,14 @@ impl Doc {
                 *mode = m;
             }
         }
+    }
+
+    pub fn set_connect_steps(&mut self, on: bool) {
+        self.connect_steps = on;
+    }
+
+    pub fn toggle_connect_steps(&mut self) {
+        self.connect_steps = !self.connect_steps;
     }
 
     // ---- the text being typed
@@ -821,13 +933,13 @@ impl Doc {
         id
     }
 
-    /// An existing text is typed into again.
+    /// An existing text or numbered marker label is typed into again.
     pub fn edit_text(&mut self, id: u32) {
         if self.editing == Some(id) {
             return;
         }
         self.finish_edit();
-        if matches!(self.item(id).map(|i| &i.kind), Some(Kind::Text { .. })) {
+        if matches!(self.item(id).map(|i| &i.kind), Some(Kind::Text { .. } | Kind::Number { .. })) {
             self.push_undo();
             self.editing = Some(id);
             self.edit_fresh = false;
@@ -838,17 +950,25 @@ impl Doc {
     fn with_text(&mut self, f: impl FnOnce(&mut String)) -> bool {
         let Some(id) = self.editing else { return false };
         let Some(i) = self.item_mut(id) else { return false };
-        let em = i.width;
-        if let Kind::Text { text, ext, .. } = &mut i.kind {
-            f(text);
-            *ext = text_extent(text, em);
-            return true;
+        let w = i.width;
+        match &mut i.kind {
+            Kind::Text { text, ext, .. } => {
+                f(text);
+                *ext = text_extent(text, w);
+                true
+            }
+            Kind::Number { label, label_ext, .. } => {
+                f(label);
+                *label_ext = if label.is_empty() { (0.0, 0.0) } else { text_extent(label, step_label_font(w)) };
+                true
+            }
+            _ => false,
         }
-        false
     }
 
     pub fn type_text(&mut self, s: &str) -> bool {
-        let clean: String = s.chars().filter(|c| !c.is_control() || *c == '\n').collect();
+        let single_line = self.editing.and_then(|id| self.item(id)).is_some_and(|i| matches!(i.kind, Kind::Number { .. }));
+        let clean: String = s.chars().filter(|c| !c.is_control() || (!single_line && *c == '\n')).collect();
         if clean.is_empty() {
             return false;
         }
@@ -862,8 +982,24 @@ impl Doc {
     }
 
     /// Ends the typing. A text with nothing in it is dropped (with the history step of its making, when it was made by this edit).
+    /// A numbered marker is never dropped when its label is cleared.
     pub fn finish_edit(&mut self) {
         let Some(id) = self.editing.take() else { return };
+        if matches!(self.item(id).map(|i| &i.kind), Some(Kind::Number { .. })) {
+            if let Some(Item { kind: Kind::Number { label, label_ext, .. }, .. }) = self.item_mut(id)
+                && label.trim().is_empty()
+            {
+                label.clear();
+                *label_ext = (0.0, 0.0);
+            }
+            if let (Some(snap), Some(now)) = (self.undo.last(), self.item(id))
+                && snap.items.iter().find(|i| i.id == id) == Some(now)
+            {
+                self.undo.pop();
+            }
+            self.edit_fresh = false;
+            return;
+        }
         let empty = matches!(self.item(id).map(|i| &i.kind), Some(Kind::Text { text, .. }) if text.trim().is_empty());
         if empty {
             self.items.retain(|i| i.id != id);
@@ -995,7 +1131,7 @@ mod tests {
         d.tool = Tool::Number;
         for k in 1..=4 {
             assert_eq!(d.next_number(), k);
-            let it = d.new_item(Kind::Number { at: (150. + 40. * k as f32, 150.), n: k, style: d.number_style });
+            let it = d.new_item(Kind::Number { at: (150. + 40. * k as f32, 150.), n: k, style: d.number_style, label: String::new(), label_ext: (0.0, 0.0) });
             d.add(it);
         }
         assert_eq!(d.next_number(), 5);
@@ -1023,16 +1159,16 @@ mod tests {
         assert_eq!(d.next_number(), 1);
 
         d.tool = Tool::Number;
-        let it = d.new_item(Kind::Number { at: (200., 200.), n: 1, style: NumberStyle::Digits });
+        let it = d.new_item(Kind::Number { at: (200., 200.), n: 1, style: NumberStyle::Digits, label: String::new(), label_ext: (0.0, 0.0) });
         let id = d.add(it);
         d.selected = Some(id);
         let depth_before = d.undo_depth();
         d.set_number_style(NumberStyle::Letters);
         assert_eq!(d.number_style, NumberStyle::Letters);
-        assert_eq!(d.item(id).unwrap().kind, Kind::Number { at: (200., 200.), n: 1, style: NumberStyle::Letters });
+        assert_eq!(d.item(id).unwrap().kind, Kind::Number { at: (200., 200.), n: 1, style: NumberStyle::Letters, label: String::new(), label_ext: (0.0, 0.0) });
         assert_eq!(d.undo_depth(), depth_before + 1);
         assert!(d.undo());
-        assert_eq!(d.item(id).unwrap().kind, Kind::Number { at: (200., 200.), n: 1, style: NumberStyle::Digits });
+        assert_eq!(d.item(id).unwrap().kind, Kind::Number { at: (200., 200.), n: 1, style: NumberStyle::Digits, label: String::new(), label_ext: (0.0, 0.0) });
     }
 
     #[test]
@@ -1162,7 +1298,7 @@ mod tests {
         assert!((b.1).abs() < 1e-3, "Shift: a step of 45 degrees, here the horizontal");
         let r = Item { id: 2, kind: Kind::Rect(FRect { l: 0., t: 0., r: 10., b: 10. }), color: Color(0, 0, 0), width: 3. };
         assert_eq!(r.grips().len(), 8);
-        let t = Item { id: 3, kind: Kind::Number { at: (0., 0.), n: 1, style: NumberStyle::Digits }, color: Color(0, 0, 0), width: 3. };
+        let t = Item { id: 3, kind: Kind::Number { at: (0., 0.), n: 1, style: NumberStyle::Digits, label: String::new(), label_ext: (0.0, 0.0) }, color: Color(0, 0, 0), width: 3. };
         assert!(t.grips().is_empty());
     }
 
@@ -1172,5 +1308,121 @@ mod tests {
         assert_eq!(Color(0, 0, 0).contrast(), Color(255, 255, 255));
         assert_eq!(Color(0xE5, 0x48, 0x4D).contrast(), Color(255, 255, 255));
         assert_eq!(Color(0xFF, 0xC5, 0x3D).contrast(), Color(0, 0, 0));
+    }
+
+    #[test]
+    fn step_number_label_editing_keeps_marker_on_clear_ignores_newlines_and_undoes() {
+        let mut d = doc();
+        d.tool = Tool::Number;
+        let it = d.new_item(Kind::Number { at: (200., 200.), n: 1, style: NumberStyle::Digits, label: String::new(), label_ext: (0.0, 0.0) });
+        let id = d.add(it);
+        assert!(step_label_pill((200., 200.), 15.0, "", (0.0, 0.0), false).is_none());
+        assert!(step_label_pill((200., 200.), 15.0, "", (0.0, 0.0), true).is_some());
+
+        // edit label: single-line, backspace works, one undo step
+        d.edit_text(id);
+        assert_eq!(d.editing, Some(id));
+        assert!(d.type_text("Click\nHere!"));
+        assert!(d.backspace());
+        d.finish_edit();
+        assert!(d.editing.is_none());
+        let Kind::Number { label, label_ext, .. } = &d.item(id).unwrap().kind else { panic!() };
+        assert_eq!(label, "ClickHere");
+        assert!(label_ext.0 > 0.0 && label_ext.1 > 0.0);
+
+        // bounds and hit cover the pill area
+        let it = d.item(id).unwrap();
+        let b = it.bounds();
+        assert!(b.r > 200. + it.width + 10.0, "bounds extend across pill: {b:?}");
+        assert!(it.hit((b.r - 4.0, 200.), 0.0), "pill right side is hit");
+        assert!(!it.hit((b.r + 20.0, 200.), 2.0), "far outside pill is not hit");
+
+        // moved preserves label and label_ext
+        let moved = it.moved((10.0, -5.0));
+        let Kind::Number { at, label: ml, label_ext: me, .. } = &moved.kind else { panic!() };
+        assert_eq!(*at, (210., 195.));
+        assert_eq!(ml, "ClickHere");
+        assert_eq!(*me, *label_ext);
+
+        // undo/redo restores previous label
+        assert!(d.undo());
+        let Kind::Number { label, .. } = &d.item(id).unwrap().kind else { panic!() };
+        assert!(label.is_empty());
+        assert!(d.redo());
+        let Kind::Number { label, .. } = &d.item(id).unwrap().kind else { panic!() };
+        assert_eq!(label, "ClickHere");
+
+        // no-op edit pops its undo snapshot
+        let depth = d.undo.len();
+        d.edit_text(id);
+        d.finish_edit();
+        assert_eq!(d.undo.len(), depth);
+
+        // clearing label never deletes the numbered marker
+        d.edit_text(id);
+        for _ in 0..9 {
+            d.backspace();
+        }
+        d.type_text("   ");
+        d.finish_edit();
+        let Kind::Number { label, label_ext, .. } = &d.item(id).expect("marker kept").kind else { panic!() };
+        assert!(label.is_empty());
+        assert_eq!(*label_ext, (0.0, 0.0));
+    }
+
+    #[test]
+    fn step_connectors_sort_by_number_trim_to_edges_and_skip_overlapping() {
+        let mk = |id, at, n, width, color| Item { id, kind: Kind::Number { at, n, style: NumberStyle::Digits, label: String::new(), label_ext: (0.0, 0.0) }, color, width };
+        // fewer than 2 steps -> empty
+        assert!(step_connectors(&[]).is_empty());
+        assert!(step_connectors(&[mk(1, (10.0, 10.0), 1, 15.0, Color(255, 0, 0))]).is_empty());
+
+        // out-of-order steps 3, 1, 2 -> sorted 1 -> 2 -> 3
+        let items = vec![
+            mk(1, (300.0, 100.0), 3, 15.0, Color(0, 0, 255)),
+            mk(2, (100.0, 100.0), 1, 15.0, Color(255, 0, 0)),
+            mk(3, (200.0, 100.0), 2, 15.0, Color(0, 255, 0)),
+        ];
+        let conns = step_connectors(&items);
+        assert_eq!(conns.len(), 2);
+        // 1 -> 2: trimmed by radius + 2 = 17 on each side
+        assert!((conns[0].0.0 - 117.0).abs() < 1e-3 && (conns[0].0.1 - 100.0).abs() < 1e-3);
+        assert!((conns[0].1.0 - 183.0).abs() < 1e-3 && (conns[0].1.1 - 100.0).abs() < 1e-3);
+        assert_eq!(conns[0].2, Color(255, 0, 0));
+        assert!((conns[0].3 - (15.0 * 0.18)).abs() < 1e-3);
+        // 2 -> 3
+        assert!((conns[1].0.0 - 217.0).abs() < 1e-3);
+        assert!((conns[1].1.0 - 283.0).abs() < 1e-3);
+        assert_eq!(conns[1].2, Color(0, 255, 0));
+
+        // overlapping / too close circles (dist = 30 <= 15 + 15 + 6 = 36) -> skipped
+        let close = vec![
+            mk(1, (100.0, 100.0), 1, 15.0, Color(255, 0, 0)),
+            mk(2, (130.0, 100.0), 2, 15.0, Color(255, 0, 0)),
+        ];
+        assert!(step_connectors(&close).is_empty());
+    }
+
+    #[test]
+    fn a_step_connector_stops_at_a_labeled_markers_pill() {
+        let labeled = Kind::Number { at: (100.0, 100.0), n: 1, style: NumberStyle::Digits, label: "Open".into(), label_ext: (40.0, 16.0) };
+        let plain = Kind::Number { at: (300.0, 100.0), n: 2, style: NumberStyle::Digits, label: String::new(), label_ext: (0.0, 0.0) };
+        let mk = |id, kind| Item { id, kind, color: Color(255, 0, 0), width: 15.0 };
+        let pill = step_label_pill((100.0, 100.0), 15.0, "Open", (40.0, 16.0), false).unwrap();
+        let conns = step_connectors(&[mk(1, labeled), mk(2, plain)]);
+        assert_eq!(conns.len(), 1);
+        assert!((conns[0].0.0 - (pill.r + 2.0)).abs() < 1e-3, "starts past the pill: {:?}", conns[0].0);
+        assert!((conns[0].1.0 - 283.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn dashed_segments_splits_segment_into_dashes() {
+        assert!(dashed_segments((0.0, 0.0), (0.0, 0.0), 6.0, 4.0).is_empty());
+        let segs = dashed_segments((0.0, 10.0), (25.0, 10.0), 6.0, 4.0);
+        // [0..6], [10..16], [20..25]
+        assert_eq!(segs.len(), 3);
+        assert!((segs[0].0.0 - 0.0).abs() < 1e-3 && (segs[0].1.0 - 6.0).abs() < 1e-3);
+        assert!((segs[1].0.0 - 10.0).abs() < 1e-3 && (segs[1].1.0 - 16.0).abs() < 1e-3);
+        assert!((segs[2].0.0 - 20.0).abs() < 1e-3 && (segs[2].1.0 - 25.0).abs() < 1e-3);
     }
 }

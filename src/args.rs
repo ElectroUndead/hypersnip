@@ -16,6 +16,13 @@ pub struct Args {
     /// `--resident`: what "Start with Windows" runs. No window opens; the process stays only to hold the hotkey, and ends at once when
     /// there is none.
     pub resident: bool,
+    /// `--open hypersnip:snip/<id>`: what a click on the Windows notification starts. Opens that kept snip again for drawing and
+    /// saving (in the resident HyperSnip when there is one). Only the number is taken from the address.
+    pub open: Option<u64>,
+    /// `--toast-activated`: started by Windows for a click on a notification (`win::activator`); the snip to open comes from it.
+    pub toast_activated: bool,
+    /// `--copy <address>`: puts that snip or GIF on the clipboard again and ends, no window (`snip::copy`; HyperIsland's Copy button).
+    pub copy: Option<String>,
 }
 
 /// The longest delay a command line may ask for.
@@ -33,6 +40,11 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Args {
             "--snip" => out.snip = true,
             "--settings" => out.settings = true,
             "--resident" => out.resident = true,
+            "--toast-activated" => out.toast_activated = true,
+            "--copy" => out.copy = inline.or_else(|| it.next_if(|v| !v.starts_with("--"))).filter(|v| !v.is_empty()),
+            "--open" => {
+                out.open = inline.or_else(|| it.next_if(|v| !v.starts_with("--"))).and_then(|v| crate::snip::kept::parse_uri(&v));
+            }
             "--delay" => {
                 let value = inline.or_else(|| it.next_if(|v| !v.starts_with("--")));
                 out.delay = value.and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0).min(MAX_DELAY);
@@ -85,5 +97,13 @@ mod tests {
         assert_eq!(p(&["--lang", "--theme", "dark"]).theme.as_deref(), Some("dark"));
         assert!(p(&["--settings"]).settings);
         assert!(p(&["--resident", "--theme", "dark"]).resident);
+    }
+
+    #[test]
+    fn open_takes_a_snip_address_and_nothing_else() {
+        assert_eq!(p(&["--open", "hypersnip:snip/42"]).open, Some(42));
+        assert_eq!(p(&["--open=hypersnip:snip/42/"]).open, Some(42));
+        assert_eq!(p(&["--open", r"C:\x.png"]).open, None);
+        assert_eq!(p(&["--open", "--snip"]), Args { snip: true, ..Args::default() });
     }
 }

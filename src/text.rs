@@ -43,6 +43,14 @@ pub fn not_copied() -> &'static str {
 pub fn not_taken() -> &'static str {
     t!("The snip could not be taken")
 }
+/// The Windows notification's last line: a click opens the snip again (`snip::kept`).
+pub fn click_to_edit() -> &'static str {
+    t!("Click to draw on it or save it")
+}
+/// A click on an old Windows notification whose snip is no longer kept.
+pub fn no_longer_kept() -> &'static str {
+    t!("That snip is no longer kept")
+}
 pub fn saving() -> &'static str {
     t!("Saving…")
 }
@@ -59,7 +67,7 @@ pub fn snip_name() -> &'static str {
 
 // The settings window
 pub fn settings_title() -> &'static str {
-    t!("HyperSnip settings")
+    t!("hypersnip settings")
 }
 pub fn save_folder() -> &'static str {
     t!("Save folder")
@@ -73,11 +81,42 @@ pub fn autosave() -> &'static str {
 pub fn autosave_hint() -> &'static str {
     t!("Off: a snip is only copied to the clipboard, and its notice offers Save")
 }
+pub fn sound() -> &'static str {
+    t!("Play a sound when a snip is done")
+}
+pub fn sound_hint() -> &'static str {
+    t!("A short chime once a snip is copied or a GIF is saved; silent under Windows' No Sounds scheme")
+}
 pub fn instant() -> &'static str {
     t!("Copy as soon as a region is drawn")
 }
 pub fn instant_hint() -> &'static str {
     t!("Skips the drawing tools: the snip goes straight to the clipboard")
+}
+pub fn tools_on() -> &'static str {
+    t!("Drawing tools after a region: on")
+}
+pub fn tools_off() -> &'static str {
+    t!("Drawing tools after a region: off. A region is copied as soon as it is drawn")
+}
+pub fn open_settings() -> &'static str {
+    t!("Settings")
+}
+pub fn after_snip() -> &'static str {
+    t!("After a snip")
+}
+pub fn after_snip_hint() -> &'static str {
+    t!("A snip that goes wrong always says so")
+}
+pub fn after_snip_windows_hint() -> &'static str {
+    t!("A Windows notification has no Save button. A snip that goes wrong always says so")
+}
+pub fn after_snip_label(a: crate::settings::AfterSnip) -> &'static str {
+    match a {
+        crate::settings::AfterSnip::Notice => t!("Show the notice"),
+        crate::settings::AfterSnip::Windows => t!("Windows notification"),
+        crate::settings::AfterSnip::Nothing => t!("Nothing"),
+    }
 }
 pub fn picture_format() -> &'static str {
     t!("Picture format")
@@ -98,10 +137,21 @@ pub fn hotkey_prompt() -> &'static str {
     t!("Press the keys…")
 }
 pub fn hotkey_hint() -> &'static str {
-    t!("A global shortcut for a snip. HyperSnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself")
+    t!("A global shortcut for a snip. hypersnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself")
 }
 pub fn hotkey_taken() -> &'static str {
     t!("Another program has this shortcut")
+}
+/// The button beside the waiting shortcut field: Print Screen never reaches the field as a key press (Windows hands programs only
+/// its release, and the toolkit has no name for the key). The field polls the key itself; the button picks it too.
+pub fn print_screen() -> &'static str {
+    t!("Print Screen")
+}
+pub fn hotkey_print_screen_hint() -> &'static str {
+    t!("Windows also uses Print Screen for its own screen capture. Turn off “Use the Print screen key to open screen capture” in Windows Settings > Accessibility > Keyboard so the key comes to hypersnip")
+}
+pub fn windows_setting() -> &'static str {
+    t!("Open Windows setting")
 }
 pub fn clear() -> &'static str {
     t!("Clear")
@@ -110,7 +160,7 @@ pub fn autostart() -> &'static str {
     t!("Start with Windows")
 }
 pub fn autostart_hint() -> &'static str {
-    t!("Starts HyperSnip hidden when you sign in, to hold the hotkey. Off by default")
+    t!("Starts hypersnip hidden when you sign in, to hold the hotkey. Off by default")
 }
 pub fn snip_after() -> &'static str {
     t!("Snip after a delay")
@@ -120,6 +170,58 @@ pub fn snip_after_hint() -> &'static str {
 }
 pub fn seconds(n: u32) -> String {
     fill(t!("{n} seconds"), &[("n", &n.to_string())])
+}
+
+// HyperIsland's buttons on hypersnip's notice
+pub fn island_copy() -> &'static str {
+    t!("Copy")
+}
+pub fn island_show() -> &'static str {
+    t!("Show in folder")
+}
+
+// The GIF recording
+pub fn gif_on() -> &'static str {
+    t!("Record a GIF of the region chosen next: on")
+}
+pub fn gif_off() -> &'static str {
+    t!("Record a GIF of the region chosen next: off")
+}
+pub fn gif_length_tip() -> &'static str {
+    t!("How long the GIF records. Click for the next length; Stop ends it sooner")
+}
+pub fn gif_recording() -> &'static str {
+    t!("Recording a GIF")
+}
+pub fn gif_writing() -> &'static str {
+    t!("Writing the GIF")
+}
+pub fn gif_copied_and_saved() -> &'static str {
+    t!("GIF copied and saved")
+}
+pub fn gif_saved() -> &'static str {
+    t!("GIF saved")
+}
+pub fn gif_failed() -> &'static str {
+    t!("The GIF could not be made")
+}
+pub fn gif_stop() -> &'static str {
+    t!("Stop")
+}
+pub fn gif_show() -> &'static str {
+    t!("Show")
+}
+pub fn recording_name() -> &'static str {
+    t!("Screen recording")
+}
+pub fn gif_length() -> &'static str {
+    t!("GIF length")
+}
+pub fn gif_length_hint() -> &'static str {
+    t!("The toolbar's GIF button records the chosen region this long. Stop ends it sooner")
+}
+pub fn seconds_short(n: u8) -> String {
+    fill(t!("{n} s"), &[("n", &n.to_string())])
 }
 
 // The annotation bar
@@ -151,6 +253,9 @@ pub fn censor_name(mode: CensorMode) -> &'static str {
         CensorMode::Solid => t!("Solid block"),
     }
 }
+pub fn number_connect_tip() -> &'static str {
+    t!("Connect steps")
+}
 pub fn size_name(ix: usize) -> &'static str {
     match ix {
         0 => t!("Thin"),
@@ -176,8 +281,14 @@ pub fn copy() -> &'static str {
 pub fn save_tip() -> &'static str {
     t!("Copy and save (Ctrl+S)")
 }
+pub fn save_as_tip() -> &'static str {
+    t!("Save to another folder…")
+}
 pub fn pin() -> &'static str {
     t!("Pin to the screen")
+}
+pub fn ocr_tip() -> &'static str {
+    t!("Recognize text (OCR)")
 }
 pub fn close_tip() -> &'static str {
     t!("Close (Esc)")
@@ -193,4 +304,42 @@ pub fn number_reset() -> &'static str {
 }
 pub fn number_style() -> &'static str {
     t!("Switch between numbers and letters")
+}
+
+// The OCR preview window
+pub fn ocr_title() -> &'static str {
+    t!("Recognized text")
+}
+pub fn ocr_running() -> &'static str {
+    t!("Recognizing text…")
+}
+pub fn ocr_empty() -> &'static str {
+    t!("No text found")
+}
+pub fn ocr_system_lang() -> &'static str {
+    t!("System")
+}
+pub fn ocr_copy() -> &'static str {
+    t!("Copy text")
+}
+pub fn ocr_copied() -> &'static str {
+    t!("Text copied to clipboard")
+}
+pub fn ocr_save_txt() -> &'static str {
+    t!("Save .txt…")
+}
+pub fn ocr_save_pdf() -> &'static str {
+    t!("Save PDF…")
+}
+pub fn auto_ocr() -> &'static str {
+    t!("Run OCR automatically after each snip")
+}
+pub fn auto_ocr_hint() -> &'static str {
+    t!("Opens the recognized text window after copying the snip. Off by default")
+}
+pub fn ocr_saved() -> &'static str {
+    t!("Saved")
+}
+pub fn ocr_no_languages() -> &'static str {
+    t!("No Windows OCR language packs are installed")
 }

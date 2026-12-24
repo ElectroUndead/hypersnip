@@ -3,7 +3,7 @@
 //! steps the overlay carries out itself, one every 1.2 seconds after a first pause, through the same functions a key or a click calls:
 //!
 //! `point=X,Y` (the pointer moves there, virtual-screen pixels), `tab`, `full`, `take=L,T,R,B` (the region is taken as it is: no
-//! annotating), `select=L,T,R,B` (the region is chosen and the annotation phase begins, as a drag does), `cancel`, `wait` (nothing).
+//! annotating), `select=L,T,R,B` (the region is chosen and the annotation phase begins, as a drag does), `cancel`, `wait` (nothing), `gif` (the GIF switch: a `select` then records).
 //! Once annotating: `tool=arrow|line|rect|ellipse|text|pencil|marker|number|censor|spotlight|crop|picker|select`, `drag=X1,Y1,X2,Y2`
 //! (a press, a move and a release; a fifth number 1 holds Shift), `click=X,Y`, `type=TEXT` (typed into the text being edited),
 //! `colour=R,G,B`, `size=0|1|2`, `censor=pixelate|blur|solid`, and the keys by name: `undo`, `redo`, `delete`, `esc`, `enter`
@@ -39,6 +39,11 @@ pub enum Step {
     NumberDelta(i32),
     NumberReset,
     NumberStyle(NumberStyle),
+    /// The toolbar's GIF switch.
+    Gif,
+    ConnectSteps(bool),
+    Pin,
+    Ocr,
 }
 
 fn tool_named(n: &str) -> Option<Tool> {
@@ -74,6 +79,7 @@ pub fn parse(text: &str) -> Vec<Step> {
                 ("full", _) => Some(Step::Full),
                 ("cancel", _) => Some(Step::Cancel),
                 ("wait", _) => Some(Step::Wait),
+                ("gif", _) => Some(Step::Gif),
                 ("tool", _) => tool_named(arg.trim()).map(Step::Tool),
                 ("drag", [a, b, c, d]) => Some(Step::Drag { from: (*a, *b), to: (*c, *d), shift: false }),
                 ("drag", [a, b, c, d, e]) => Some(Step::Drag { from: (*a, *b), to: (*c, *d), shift: *e != 0 }),
@@ -95,6 +101,7 @@ pub fn parse(text: &str) -> Vec<Step> {
                     "letters" => Some(Step::NumberStyle(NumberStyle::Letters)),
                     _ => None,
                 },
+                ("connect_steps", [n]) => Some(Step::ConnectSteps(*n != 0)),
                 ("undo", _) => Some(Step::Command(Command::Undo)),
                 ("redo", _) => Some(Step::Command(Command::Redo)),
                 ("delete", _) => Some(Step::Command(Command::Delete)),
@@ -105,6 +112,8 @@ pub fn parse(text: &str) -> Vec<Step> {
                 ("newline", _) => Some(Step::Command(Command::Newline)),
                 ("copy", _) => Some(Step::Command(Command::Copy)),
                 ("save", _) => Some(Step::Command(Command::Save)),
+                ("pin", _) => Some(Step::Pin),
+                ("ocr", _) => Some(Step::Ocr),
                 _ => None,
             }
         })
@@ -145,7 +154,7 @@ mod tests {
         );
         assert!(parse("").is_empty());
         assert_eq!(
-            parse("select=0,0,9,9;tool=rect;drag=1,2,3,4;drag=1,2,3,4,1;click=5,6;type=hi, there;colour=1,2,3;size=7;censor=blur;number_step=-1;number_step=1;number_reset;number_style=letters;undo;enter;tool=nope"),
+            parse("select=0,0,9,9;tool=rect;drag=1,2,3,4;drag=1,2,3,4,1;click=5,6;type=hi, there;colour=1,2,3;size=7;censor=blur;number_step=-1;number_step=1;number_reset;number_style=letters;connect_steps=1;connect_steps=0;undo;enter;tool=nope"),
             vec![
                 Step::Select(Rect::new(0, 0, 9, 9)),
                 Step::Tool(Tool::Rect),
@@ -160,6 +169,8 @@ mod tests {
                 Step::NumberDelta(1),
                 Step::NumberReset,
                 Step::NumberStyle(NumberStyle::Letters),
+                Step::ConnectSteps(true),
+                Step::ConnectSteps(false),
                 Step::Command(Command::Undo),
                 Step::Command(Command::Default),
             ]
