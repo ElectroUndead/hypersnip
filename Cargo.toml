@@ -1,6 +1,6 @@
 [package]
 name = "hypersnip"
-version = "0.1.3"
+version = "0.2.3"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -24,6 +24,9 @@ toml = "0.8"
 log = "0.4"
 # the CPU rasteriser of the export: the annotations are drawn onto the captured pixels at the capture's own scale (already in the lock
 # through the toolkit; no new crate is fetched). Hand-rolled anti-aliasing would be worse code for the same result
+# the short GIF recordings (`snip::gif`): frames that cover only what changed, which the `image` crate's GIF encoder does not
+# write (already in the lock through `image`; no new crate is fetched)
+gif = "0.14"
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 env_logger = "0.11"
 
@@ -32,13 +35,24 @@ env_logger = "0.11"
 embed-resource = "3"
 
 [target.'cfg(windows)'.dependencies]
+# the `implement` macro of the notification activator (`win::activator`) names this crate; the same windows-core the windows crate
+# already brings (no new crate is fetched)
+windows-core = "0.62"
 # HyperGlass: rustyfiles' live glass engine (no GPUI in it), from the rustyfiles main HyperTask is pinned to
 rf-glass = { git = "https://github.com/gelenmedya/rustyfiles", rev = "c9cc4c8a2d257e91e01d15694f2770c3b33ed28c" }
 windows = { version = "0.62", features = [
+    "Data_Xml_Dom",
+    "Foundation",
+    "Globalization",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage_Streams",
+    "UI_Notifications",
     "Win32_Foundation",
     "Win32_Globalization",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
@@ -49,9 +63,11 @@ windows = { version = "0.62", features = [
     "Win32_System_LibraryLoader",
     "Win32_System_Pipes",
     "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Notifications",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
@@ -70,7 +86,6 @@ strip = true
 # The same rev as rustyfiles (its Cargo.toml), so HyperSnip draws and behaves as the file manager does.
 # rf-gpui: our fork of the official GPUI (github.com/gelenmedya/rf-gpui, branch `rf`; what it carries is in its FORK.md).
 # Every gpui crate comes from it, and gpui-component 1.0 with the one line the newer GPUI needs (its `compat` folder).
-gpui_bench_metrics = { git = "https://github.com/gelenmedya/rf-gpui", rev = "554c317187cb72b63b8fdba12fe4bfba923784da" }
 gpui_derive_refineable = { git = "https://github.com/gelenmedya/rf-gpui", rev = "554c317187cb72b63b8fdba12fe4bfba923784da" }
 gpui = { git = "https://github.com/gelenmedya/rf-gpui", rev = "554c317187cb72b63b8fdba12fe4bfba923784da" }
 gpui-macros = { git = "https://github.com/gelenmedya/rf-gpui", rev = "554c317187cb72b63b8fdba12fe4bfba923784da" }

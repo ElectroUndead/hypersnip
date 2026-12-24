@@ -6,6 +6,8 @@ pub const ALT: u32 = 0x1;
 pub const CTRL: u32 = 0x2;
 pub const SHIFT: u32 = 0x4;
 pub const WIN: u32 = 0x8;
+/// Print Screen's virtual-key code.
+pub const VK_SNAPSHOT: u32 = 0x2C;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hotkey {
@@ -17,6 +19,8 @@ pub struct Hotkey {
 /// The names of the keys that are not a letter or a digit: (name, virtual-key code).
 const NAMED: &[(&str, u32)] = &[
     ("PrintScreen", 0x2C),
+    ("ScrollLock", 0x91),
+    ("Pause", 0x13),
     ("Insert", 0x2D),
     ("Delete", 0x2E),
     ("Home", 0x24),
@@ -31,6 +35,10 @@ const NAMED: &[(&str, u32)] = &[
     ("Left", 0x25),
     ("Right", 0x27),
 ];
+
+/// Virtual-key codes that Windows' GPUI backend does not forward as `KeyDownEvent`
+/// (PrintScreen, ScrollLock, Pause), so the settings capture field polls them directly.
+pub const POLL_VKS: &[u32] = &[0x2C, 0x91, 0x13];
 
 impl Hotkey {
     /// `None` for the empty text (no hotkey) and for anything that is not a modifier list and one key: a hotkey with no modifier is
@@ -52,10 +60,11 @@ impl Hotkey {
             }
         }
         let vk = key?;
-        let function_key = (0x70..=0x87).contains(&vk) || vk == 0x2C;
+        // Function keys and the system/navigation keys above the arrows are safe without Ctrl/Alt/Win.
+        let standalone = (0x70..=0x87).contains(&vk) || matches!(vk, 0x2C | 0x91 | 0x13 | 0x2D);
         // (Shift alone is not enough: Shift+S would take a capital letter away from typing)
         let strong = mods & (CTRL | ALT | WIN) != 0;
-        (strong || function_key).then_some(Hotkey { mods, vk })
+        (strong || standalone).then_some(Hotkey { mods, vk })
     }
 
     /// The text the setting stores and the settings window shows.
@@ -82,6 +91,9 @@ fn vk_of(name: &str) -> Option<u32> {
     {
         return Some(0x6F + n);
     }
+    if name.eq_ignore_ascii_case("screenlock") {
+        return Some(0x91);
+    }
     NAMED.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, vk)| *vk)
 }
 
@@ -107,7 +119,20 @@ mod tests {
 
     #[test]
     fn a_hotkey_round_trips() {
-        for text in ["Ctrl+Alt+S", "Win+Shift+S", "Ctrl+Shift+F9", "Alt+PrintScreen", "PrintScreen", "F12", "Ctrl+Space"] {
+        for text in [
+            "Ctrl+Alt+S",
+            "Win+Shift+S",
+            "Ctrl+Shift+F9",
+            "Alt+PrintScreen",
+            "PrintScreen",
+            "ScrollLock",
+            "Ctrl+ScrollLock",
+            "Pause",
+            "Insert",
+            "Ctrl+Home",
+            "F12",
+            "Ctrl+Space",
+        ] {
             let h = Hotkey::parse(text).unwrap_or_else(|| panic!("{text}"));
             assert_eq!(h.text(), {
                 // (written in the fixed order Win, Ctrl, Alt, Shift)
@@ -141,7 +166,18 @@ mod tests {
         assert_eq!(vk_from_key_name("s"), Some(0x53));
         assert_eq!(vk_from_key_name("f9"), Some(0x78));
         assert_eq!(vk_from_key_name("printscreen"), Some(0x2C));
+        assert_eq!(vk_from_key_name("scrolllock"), Some(0x91));
+        assert_eq!(vk_from_key_name("screenlock"), Some(0x91));
+        assert_eq!(vk_from_key_name("pause"), Some(0x13));
+        assert_eq!(vk_from_key_name("insert"), Some(0x2D));
         assert_eq!(vk_from_key_name("space"), Some(0x20));
         assert_eq!(vk_from_key_name("ö"), None);
+    }
+
+    #[test]
+    fn screenlock_alias_canonicalizes_to_scrolllock() {
+        let h = Hotkey::parse("ScreenLock").unwrap();
+        assert_eq!(h, Hotkey { mods: 0, vk: 0x91 });
+        assert_eq!(h.text(), "ScrollLock");
     }
 }

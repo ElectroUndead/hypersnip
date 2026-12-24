@@ -22,6 +22,9 @@ pub enum Format {
     DibV5,
     /// `CF_DIB`.
     Dib,
+    /// `CF_HDROP`: a file, as Explorer copies one (a GIF recording: an animated picture is pasted as its file, a bitmap would be
+    /// one still frame).
+    FileDrop,
 }
 
 /// What the clipboard is asked to do. Every step may fail; the message is for the log.
@@ -64,6 +67,29 @@ pub fn write(api: &mut dyn ClipApi, f: &Formats) -> Result<Written, String> {
             _ => Ok(Written::Partly(failed)),
         }
     })();
+    api.close();
+    result
+}
+
+/// The `CF_HDROP` bytes of one file: a `DROPFILES` header (the names start after its 20 bytes, wide characters) and the path, ended
+/// by two zeros.
+pub fn file_drop(path: &std::path::Path) -> Vec<u8> {
+    use std::os::windows::ffi::OsStrExt;
+    let mut out = Vec::with_capacity(20 + path.as_os_str().len() * 2 + 4);
+    out.extend_from_slice(&20u32.to_le_bytes()); // pFiles
+    out.extend_from_slice(&[0; 8]); // pt
+    out.extend_from_slice(&0u32.to_le_bytes()); // fNC
+    out.extend_from_slice(&1u32.to_le_bytes()); // fWide
+    for u in path.as_os_str().encode_wide().chain([0, 0]) {
+        out.extend_from_slice(&u.to_le_bytes());
+    }
+    out
+}
+
+/// Puts one file on the clipboard the way Explorer's Copy does.
+pub fn copy_file(api: &mut dyn ClipApi, path: &std::path::Path) -> Result<(), String> {
+    api.open().map_err(|e| format!("the clipboard could not be opened: {e}"))?;
+    let result = api.empty().and_then(|_| api.set(Format::FileDrop, &file_drop(path)));
     api.close();
     result
 }
@@ -134,10 +160,12 @@ impl ClipApi for SystemClipboard {
         use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
         const CF_DIB: u32 = 8;
         const CF_DIBV5: u32 = 17;
+        const CF_HDROP: u32 = 15;
         let id = match format {
             Format::Png => self.png,
             Format::DibV5 => CF_DIBV5,
             Format::Dib => CF_DIB,
+            Format::FileDrop => CF_HDROP,
         };
         unsafe {
             let h: HGLOBAL = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).map_err(|e| e.to_string())?;
@@ -166,6 +194,62 @@ impl ClipApi for SystemClipboard {
                 let _ = windows::Win32::System::DataExchange::CloseClipboard();
             }
         }
+    }
+}
+
+/// Writes UTF-16 text (`CF_UNICODETEXT`) to the Windows clipboard from a worker thread.
+pub fn write_text(text: &str) -> Result<(), String> {
+    use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
+    use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+    use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, HWND_MESSAGE, WINDOW_EX_STYLE, WS_POPUP};
+    use windows::core::w;
+
+    const CF_UNICODETEXT: u32 = 13;
+    let utf16: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let byte_len = utf16.len() * size_of::<u16>();
+
+    unsafe {
+        let owner = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("hypersnip-ocr-clipboard"), WS_POPUP, 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None)
+            .map_err(|e| format!("no owner window for the clipboard: {e}"))?;
+        let mut opened = false;
+        let mut last = String::new();
+        for _ in 0..OPEN_TRIES {
+            match OpenClipboard(Some(owner)) {
+                Ok(()) => {
+                    opened = true;
+                    break;
+                }
+                Err(e) => last = e.to_string(),
+            }
+            std::thread::sleep(OPEN_PAUSE);
+        }
+        let res = if !opened {
+            Err(format!("the clipboard could not be opened: {last}"))
+        } else {
+            let inner = (|| -> Result<(), String> {
+                EmptyClipboard().map_err(|e| format!("the clipboard could not be emptied: {e}"))?;
+                let h: HGLOBAL = GlobalAlloc(GMEM_MOVEABLE, byte_len).map_err(|e| e.to_string())?;
+                let p = GlobalLock(h) as *mut u16;
+                if p.is_null() {
+                    let _ = GlobalFree(Some(h));
+                    return Err("GlobalLock".to_string());
+                }
+                std::ptr::copy_nonoverlapping(utf16.as_ptr(), p, utf16.len());
+                let _ = GlobalUnlock(h);
+                match SetClipboardData(CF_UNICODETEXT, Some(HANDLE(h.0))) {
+                    Ok(_) => Ok(()),
+                    Err(e) => {
+                        let _ = GlobalFree(Some(h));
+                        Err(e.to_string())
+                    }
+                }
+            })();
+            let _ = CloseClipboard();
+            inner
+        };
+        let _ = DestroyWindow(owner);
+        res
     }
 }
 
@@ -275,5 +359,19 @@ mod tests {
         let src = include_str!("clip.rs");
         let tests = src.split("#[cfg(test)]").nth(1).unwrap_or_default();
         assert!(!tests.contains(&["System", "Clipboard"].concat()), "a test uses the real clipboard");
+    }
+
+    #[test]
+    fn a_file_goes_on_the_clipboard_as_explorer_puts_it() {
+        let b = super::file_drop(std::path::Path::new("C:\\a.gif"));
+        assert_eq!(&b[..4], &20u32.to_le_bytes(), "the names start after the header");
+        assert_eq!(&b[16..20], &1u32.to_le_bytes(), "wide characters");
+        let names: Vec<u16> = b[20..].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+        assert_eq!(String::from_utf16_lossy(&names[..names.len() - 2]), "C:\\a.gif");
+        assert_eq!(&names[names.len() - 2..], &[0, 0], "ended by two zeros");
+        let mut api = Fake::default();
+        super::copy_file(&mut api, std::path::Path::new("C:\\a.gif")).unwrap();
+        assert_eq!(api.stored.len(), 1);
+        assert_eq!(api.stored[0].0, Format::FileDrop);
     }
 }

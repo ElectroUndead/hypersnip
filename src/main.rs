@@ -36,24 +36,46 @@ impl Global for HotkeyHostGlobal {}
 
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
-    let args = args::parse(std::env::args().skip(1));
+    let mut args = args::parse(std::env::args().skip(1));
+    // (HyperIsland's Copy button: the clipboard is written and the process ends, nothing else starts)
+    if let Some(address) = args.copy.as_deref() {
+        if let Err(e) = snip::copy::run(address) {
+            log::warn!("copy: {e}");
+        }
+        return;
+    }
+    // (a click on a notification: Windows hands over the notification's address first, then it goes the way of `--open`)
+    if args.toast_activated {
+        let launch = win::activator::receive(Duration::from_secs(10));
+        args.open = launch.as_deref().and_then(snip::kept::parse_uri);
+        if args.open.is_none() {
+            log::warn!("notification click: no snip address came ({launch:?})");
+            return;
+        }
+    }
     i18n::init(args.lang.as_deref());
     let theme = args.theme.as_deref().map(look::rf_settings::ThemePref::from_setting);
     // `--snip` asks the resident HyperSnip to take a snip; a plain start (or `--settings`) asks it to show its settings; `--resident`
     // (the sign-in start) asks it for nothing. With none resident, a snip is taken by this process alone, which ends after it.
-    let signal = if args.snip {
+    let signal = if let Some(id) = args.open {
+        Signal::Open(id)
+    } else if args.snip {
         Signal::Snip
     } else if args.resident {
         Signal::Nothing
     } else {
         Signal::Show
     };
-    let signals = match win::single::claim(signal) {
+    let (signals, replaced) = match win::single::claim(signal) {
         Claim::Shown => return,
-        Claim::First(rx) => Some(rx),
-        Claim::Alone => None,
+        Claim::First(rx) => (Some(rx), false),
+        Claim::Replaced(rx) => (Some(rx), true),
+        Claim::Alone => (None, false),
     };
-    let resident = !args.snip;
+    // (an older version left running after an update was ended for this start: with a hotkey set this one stays in its place to
+    // hold it, whatever it was started for)
+    let asked = args.snip || args.open.is_some();
+    let resident = !asked || (replaced && !settings::load().hotkey.is_empty());
     let delay = Duration::from_secs(u64::from(args.delay));
 
     // No window is the normal state of this program (the resident one has none; a snip's overlay closes before its notice opens): on
@@ -67,6 +89,7 @@ fn main() {
                 while let Some(signal) = signals.next().await {
                     cx.update(|cx| match signal {
                         Signal::Snip => shot::start(cx),
+                        Signal::Open(id) => shot::revisit(id, cx),
                         Signal::Show if resident => settings_view::open(cx),
                         Signal::Show | Signal::Nothing => {}
                     });
@@ -75,11 +98,22 @@ fn main() {
             .detach();
         }
         if !resident {
-            shot::run_standalone(delay, cx);
+            match args.open {
+                Some(id) => shot::run_standalone_open(id, cx),
+                None => shot::run_standalone(delay, cx),
+            }
             return;
         }
-        // (a plain start shows the settings; the sign-in start shows nothing)
-        run_resident(!args.resident, cx);
+        // (a plain start shows the settings; the sign-in start shows nothing; a start that took an old version's place does what it
+        // was started for)
+        run_resident(!args.resident && !asked, cx);
+        if let Some(id) = args.open {
+            shot::revisit(id, cx);
+        } else if args.snip && delay.is_zero() {
+            shot::start(cx);
+        } else if args.snip {
+            shot::start_after(delay, cx);
+        }
     });
 }
 

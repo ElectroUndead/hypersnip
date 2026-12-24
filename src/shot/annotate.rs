@@ -106,10 +106,12 @@ struct Paintable {
     draft: Option<Item>,
     crop: Option<FRect>,
     selected: Option<Item>,
+    editing: Option<u32>,
     accent: Hsla,
     unit: f32,
     /// The ids of the censors whose preview is on show (the others are drawn as a frame).
     patched: Vec<u32>,
+    connect_steps: bool,
 }
 
 /// The layer for the overlay of monitor `m`: censor previews, shapes, text, the selected item's frame, and the handles of the snip.
@@ -125,9 +127,11 @@ pub fn layer(a: &Annot, m: Monitor, win_w: f32, win_h: f32, accent: Hsla) -> imp
         draft: doc.draft.clone(),
         crop: doc.crop_draft,
         selected: doc.selected.and_then(|id| doc.item(id)).cloned(),
+        editing: doc.editing,
         accent,
         unit: doc.unit,
         patched: a.patches.keys().copied().collect(),
+        connect_steps: doc.connect_steps,
     };
     // the clipped space: children are placed in WINDOW coordinates, the clip moves them back
     let mut inner = div().absolute().left(px(-sx)).top(px(-sy)).w(px(win_w)).h(px(win_h));
@@ -165,7 +169,8 @@ pub fn layer(a: &Annot, m: Monitor, win_w: f32, win_h: f32, accent: Hsla) -> imp
                         .child(shown),
                 );
             }
-            Kind::Number { at, n, .. } => {
+            Kind::Number { at, n, label, label_ext, .. } => {
+                let editing = doc.editing == Some(it.id);
                 let c = lp(&m, *at);
                 let r = it.width / s;
                 inner = inner.child(
@@ -183,6 +188,26 @@ pub fn layer(a: &Annot, m: Monitor, win_w: f32, win_h: f32, accent: Hsla) -> imp
                         .text_color(hsla_of(it.color.contrast(), 1.0))
                         .child(n.to_string()),
                 );
+                if model::step_label_pill(*at, it.width, label, *label_ext, editing).is_some() {
+                    let lx = lp(&m, (at.0 + it.width + it.width * 0.35, at.1)).x;
+                    let font = model::step_label_font(it.width) / s;
+                    let shown = if editing { format!("{label}|") } else { label.clone() };
+                    inner = inner.child(
+                        div()
+                            .absolute()
+                            .left(lx)
+                            .top(c.y - px(r))
+                            .h(px(2.0 * r))
+                            .flex()
+                            .items_center()
+                            .font_family(FAMILY)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(font))
+                            .text_color(hsla_of(it.color.contrast(), 1.0))
+                            .whitespace_nowrap()
+                            .child(shown),
+                    );
+                }
             }
             _ => {}
         }
@@ -216,6 +241,24 @@ fn paint(f: &Paintable, _bounds: Bounds<Pixels>, window: &mut Window) {
     // the outline of the snip: painted whole (the window cuts what lies on another monitor)
     window.paint_quad(outline(sel_b, f.accent, BorderStyle::Solid));
     window.with_content_mask(Some(ContentMask { bounds: sel_b }), |window| {
+        if f.connect_steps {
+            let all: Vec<Item> = f.items.iter().chain(f.draft.iter()).cloned().collect();
+            for (start, end, color, w) in model::step_connectors(&all) {
+                let col = hsla_of(color, 1.0);
+                let shape = model::arrow_shape(start, end, w);
+                let lw = w / s;
+                for (d0, d1) in model::dashed_segments(start, shape.shaft_end, w * 3.0, w * 2.0) {
+                    if let Some(p) = path_of(&[lp(&m, d0), lp(&m, d1)], false, lw) {
+                        window.paint_path(p, col);
+                    }
+                }
+                let mut pb = PathBuilder::fill();
+                pb.add_polygon(&[lp(&m, shape.tip), lp(&m, shape.left), lp(&m, shape.right)], true);
+                if let Ok(p) = pb.build() {
+                    window.paint_path(p, col);
+                }
+            }
+        }
         // The dim of the spotlights goes where the lowest spotlight is in the z-order, as in the file: what was drawn before it is
         // dimmed with the picture, what was drawn after it is not. All spotlights are one dim (what is outside every one of them).
         let holes: Vec<FRect> = f.items.iter().chain(f.draft.iter()).filter_map(|i| if let Kind::Spotlight(r) = &i.kind { Some(*r) } else { None }).collect();
@@ -227,7 +270,7 @@ fn paint(f: &Paintable, _bounds: Bounds<Pixels>, window: &mut Window) {
                     window.paint_quad(fill(lrect(&m, piece), hsla(0., 0., 0., SPOTLIGHT_DIM)));
                 }
             }
-            paint_item(it, &f.m, s, f.patched.contains(&it.id), f.accent, window);
+            paint_item(it, &f.m, s, f.patched.contains(&it.id), f.editing == Some(it.id), f.accent, window);
         }
         if let Some(c) = f.crop {
             for piece in model::subtract_rects(sel, &[c]) {
@@ -247,7 +290,7 @@ fn paint(f: &Paintable, _bounds: Bounds<Pixels>, window: &mut Window) {
     });
 }
 
-fn paint_item(it: &Item, m: &Monitor, s: f32, patched: bool, accent: Hsla, window: &mut Window) {
+fn paint_item(it: &Item, m: &Monitor, s: f32, patched: bool, editing: bool, accent: Hsla, window: &mut Window) {
     let col = hsla_of(it.color, 1.0);
     let w = it.width / s;
     match &it.kind {
@@ -291,7 +334,7 @@ fn paint_item(it: &Item, m: &Monitor, s: f32, patched: bool, accent: Hsla, windo
         }
         Kind::Pencil(v) => freehand(window, m, v, w, col),
         Kind::Marker(v) => freehand(window, m, v, w * MARKER_FACTOR, hsla_of(it.color, MARKER_ALPHA)),
-        Kind::Number { at, arrow, .. } => {
+        Kind::Number { at, arrow, label, label_ext, .. } => {
             if let Some(tip) = arrow
                 && ((tip.0 - at.0).powi(2) + (tip.1 - at.1).powi(2)).sqrt() > it.width
             {
@@ -306,9 +349,13 @@ fn paint_item(it: &Item, m: &Monitor, s: f32, patched: bool, accent: Hsla, windo
                     window.paint_path(p, col);
                 }
             }
-            let c = lp(m, *at);
             let r = px(it.width / s);
-            window.paint_quad(fill(Bounds::new(point(c.x - r, c.y - r), size(r * 2.0, r * 2.0)), col).corner_radii(r));
+            if let Some(pill) = model::step_label_pill(*at, it.width, label, *label_ext, editing) {
+                window.paint_quad(fill(lrect(m, pill), col).corner_radii(r));
+            } else {
+                let c = lp(m, *at);
+                window.paint_quad(fill(Bounds::new(point(c.x - r, c.y - r), size(r * 2.0, r * 2.0)), col).corner_radii(r));
+            }
         }
         Kind::Censor { r, .. } => {
             if !patched {

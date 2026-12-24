@@ -105,7 +105,7 @@ impl Gesture {
             }
             Tool::Number => {
                 let n = d.next_number();
-                d.draft = Some(d.new_item(Kind::Number { at: p, n, arrow: None }));
+                d.draft = Some(d.new_item(Kind::Number { at: p, n, arrow: None, label: String::new(), label_ext: (0.0, 0.0) }));
                 self.drag = Drag::Draw { start: p };
             }
             Tool::Picker => self.drag = Drag::Pick,
@@ -231,8 +231,8 @@ impl Gesture {
                 }
             }
             Drag::MoveItem { id, pushed, was_selected, .. } => {
-                // a click on a text that was already selected types into it again
-                if !pushed && was_selected && matches!(d.item(id).map(|i| &i.kind), Some(Kind::Text { .. })) {
+                // a click on a text or numbered marker that was already selected types into it again
+                if !pushed && was_selected && matches!(d.item(id).map(|i| &i.kind), Some(Kind::Text { .. } | Kind::Number { .. })) {
                     d.edit_text(id);
                 }
                 if pushed { Done::Changed } else { Done::Nothing }
@@ -452,7 +452,7 @@ mod tests {
         g.moved(&mut d, (204., 250.), false);
         assert!(matches!(d.draft.as_ref().map(|i| &i.kind), Some(Kind::Number { arrow: None, .. })));
         assert_eq!(g.released(&mut d, (204., 250.), false), Done::Changed);
-        assert_eq!(d.items[1].kind, Kind::Number { at: (200., 250.), n: 2, arrow: None });
+        assert_eq!(d.items[1].kind, Kind::Number { at: (200., 250.), n: 2, arrow: None, label: String::new(), label_ext: (0.0, 0.0) });
 
         // Escape/abort during drag does not increment next_number
         assert_eq!(d.next_number(), 3);
@@ -483,5 +483,30 @@ mod tests {
         g.released(&mut d, (225., 150.), false);
         assert_eq!(drag(&mut g, &mut d, (300., 150.), (300., 250.), false), Done::Changed);
         assert_eq!(d.items[0].kind, Kind::Arrow { a: (150., 150.), b: (300., 250.) });
+    }
+
+    #[test]
+    fn select_click_on_already_selected_number_enters_label_edit_mode() {
+        let (mut d, mut g) = (doc(), Gesture::default());
+        d.tool = Tool::Number;
+        g.press(&mut d, (200., 200.), false);
+        g.released(&mut d, (200., 200.), false);
+        let id = d.items[0].id;
+
+        d.tool = Tool::Select;
+        // first click selects it
+        g.press(&mut d, (200., 200.), false);
+        assert_eq!(g.released(&mut d, (200., 200.), false), Done::Nothing);
+        assert_eq!(d.selected, Some(id));
+        assert_eq!(d.editing, None);
+
+        // second click on already-selected marker enters label edit mode
+        g.press(&mut d, (200., 200.), false);
+        assert_eq!(g.released(&mut d, (200., 200.), false), Done::Nothing);
+        assert_eq!(d.editing, Some(id));
+        d.type_text("Step one");
+        d.finish_edit();
+        let Kind::Number { label, .. } = &d.item(id).unwrap().kind else { panic!() };
+        assert_eq!(label, "Step one");
     }
 }

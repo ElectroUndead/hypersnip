@@ -13,8 +13,8 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "HyperSnip"
-      VALUE "ProductName", "HyperSnip"
+      VALUE "FileDescription", "hypersnip"
+      VALUE "ProductName", "hypersnip"
       VALUE "FileVersion", "0.1.0"
       VALUE "ProductVersion", "0.1.0"
       VALUE "OriginalFilename", "hypersnip.exe"

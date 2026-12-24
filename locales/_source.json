@@ -138,6 +138,12 @@
   "en": "Solid block"
  },
  {
+  "id": "2160727e",
+  "key": "Connect steps",
+  "tr": "Connect steps",
+  "en": "Connect steps"
+ },
+ {
   "id": "45599092",
   "key": "Thin",
   "tr": "Thin",
@@ -192,16 +198,94 @@
   "en": "Copy and save (Ctrl+S)"
  },
  {
+  "id": "fb2e638e",
+  "key": "Save to another folder…",
+  "tr": "Save to another folder…",
+  "en": "Save to another folder…"
+ },
+ {
   "id": "d2ba88d2",
   "key": "Pin to the screen",
   "tr": "Pin to the screen",
   "en": "Pin to the screen"
  },
  {
+  "id": "283df7d1",
+  "key": "Recognize text (OCR)",
+  "tr": "Recognize text (OCR)",
+  "en": "Recognize text (OCR)"
+ },
+ {
   "id": "653214db",
   "key": "Close (Esc)",
   "tr": "Close (Esc)",
   "en": "Close (Esc)"
+ },
+ {
+  "id": "02a8ae50",
+  "key": "Recognized text",
+  "tr": "Recognized text",
+  "en": "Recognized text"
+ },
+ {
+  "id": "6fda4ffd",
+  "key": "Recognizing text…",
+  "tr": "Recognizing text…",
+  "en": "Recognizing text…"
+ },
+ {
+  "id": "97d3a349",
+  "key": "No text found",
+  "tr": "No text found",
+  "en": "No text found"
+ },
+ {
+  "id": "8f3184bc",
+  "key": "System",
+  "tr": "System",
+  "en": "System"
+ },
+ {
+  "id": "6426ce4b",
+  "key": "Copy text",
+  "tr": "Copy text",
+  "en": "Copy text"
+ },
+ {
+  "id": "1fb5e921",
+  "key": "Text copied to clipboard",
+  "tr": "Text copied to clipboard",
+  "en": "Text copied to clipboard"
+ },
+ {
+  "id": "cc650cde",
+  "key": "Save .txt…",
+  "tr": "Save .txt…",
+  "en": "Save .txt…"
+ },
+ {
+  "id": "8805a7f6",
+  "key": "Save PDF…",
+  "tr": "Save PDF…",
+  "en": "Save PDF…"
+ },
+ {
+  "id": "d6f5d242",
+  "key": "Run OCR automatically after each snip",
+  "tr": "Run OCR automatically after each snip",
+  "en": "Run OCR automatically after each snip"
+ },
+ {
+  "id": "8954e4a5",
+  "key": "Opens the recognized text window after copying the snip. Off by default",
+  "tr": "Opens the recognized text window after copying the snip. Off by default",
+  "en": "Opens the recognized text window after copying the snip. Off by default"
+ },
+ {
+  "id": "e528b475",
+  "key": "No Windows OCR language packs are installed",
+  "tr": "No Windows OCR language packs are installed",
+  "en": "No Windows OCR language packs are installed"
  },
  {
   "id": "3d9e67f7",
@@ -234,6 +318,18 @@
   "en": "The snip could not be taken"
  },
  {
+  "id": "746b9bb7",
+  "key": "Click to draw on it or save it",
+  "tr": "Click to draw on it or save it",
+  "en": "Click to draw on it or save it"
+ },
+ {
+  "id": "cbe49e98",
+  "key": "That snip is no longer kept",
+  "tr": "That snip is no longer kept",
+  "en": "That snip is no longer kept"
+ },
+ {
   "id": "bd79b37d",
   "key": "Saving…",
   "tr": "Saving…",
@@ -258,10 +354,10 @@
   "en": "Screen snip"
  },
  {
-  "id": "61aa512e",
-  "key": "HyperSnip settings",
-  "tr": "HyperSnip settings",
-  "en": "HyperSnip settings"
+  "id": "6dcab0ae",
+  "key": "hypersnip settings",
+  "tr": "hypersnip settings",
+  "en": "hypersnip settings"
  },
  {
   "id": "67728efc",
@@ -282,10 +378,76 @@
   "en": "Save every snip automatically"
  },
  {
+  "id": "f980765a",
+  "key": "Play a sound when a snip is done",
+  "tr": "Play a sound when a snip is done",
+  "en": "Play a sound when a snip is done"
+ },
+ {
+  "id": "0d122c59",
+  "key": "A short chime once a snip is copied or a GIF is saved; silent under Windows' No Sounds scheme",
+  "tr": "A short chime once a snip is copied or a GIF is saved; silent under Windows' No Sounds scheme",
+  "en": "A short chime once a snip is copied or a GIF is saved; silent under Windows' No Sounds scheme"
+ },
+ {
   "id": "74596d72",
   "key": "Copy as soon as a region is drawn",
   "tr": "Copy as soon as a region is drawn",
   "en": "Copy as soon as a region is drawn"
+ },
+ {
+  "id": "cfe2cb76",
+  "key": "After a snip",
+  "tr": "After a snip",
+  "en": "After a snip"
+ },
+ {
+  "id": "87a2b19e",
+  "key": "Drawing tools after a region: on",
+  "tr": "Drawing tools after a region: on",
+  "en": "Drawing tools after a region: on"
+ },
+ {
+  "id": "0c6a7d5f",
+  "key": "Drawing tools after a region: off. A region is copied as soon as it is drawn",
+  "tr": "Drawing tools after a region: off. A region is copied as soon as it is drawn",
+  "en": "Drawing tools after a region: off. A region is copied as soon as it is drawn"
+ },
+ {
+  "id": "4b058728",
+  "key": "Settings",
+  "tr": "Settings",
+  "en": "Settings"
+ },
+ {
+  "id": "8d3b9c3b",
+  "key": "A snip that goes wrong always says so",
+  "tr": "A snip that goes wrong always says so",
+  "en": "A snip that goes wrong always says so"
+ },
+ {
+  "id": "9d3dab9a",
+  "key": "A Windows notification has no Save button. A snip that goes wrong always says so",
+  "tr": "A Windows notification has no Save button. A snip that goes wrong always says so",
+  "en": "A Windows notification has no Save button. A snip that goes wrong always says so"
+ },
+ {
+  "id": "cd254a71",
+  "key": "Show the notice",
+  "tr": "Show the notice",
+  "en": "Show the notice"
+ },
+ {
+  "id": "a05bfdf5",
+  "key": "Windows notification",
+  "tr": "Windows notification",
+  "en": "Windows notification"
+ },
+ {
+  "id": "2cea492a",
+  "key": "Nothing",
+  "tr": "Nothing",
+  "en": "Nothing"
  },
  {
   "id": "d3d03f12",
@@ -336,10 +498,10 @@
   "en": "Press the keys…"
  },
  {
-  "id": "d4c51f14",
-  "key": "A global shortcut for a snip. HyperSnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself",
-  "tr": "A global shortcut for a snip. HyperSnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself",
-  "en": "A global shortcut for a snip. HyperSnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself"
+  "id": "477ff894",
+  "key": "A global shortcut for a snip. hypersnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself",
+  "tr": "A global shortcut for a snip. hypersnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself",
+  "en": "A global shortcut for a snip. hypersnip then keeps running without a window to hold it, and can start with Windows. With none it ends when this window closes. rustyfiles starts a snip with Win+Shift+S by itself"
  },
  {
   "id": "5152fabe",
@@ -354,16 +516,34 @@
   "en": "Clear"
  },
  {
+  "id": "23a3250c",
+  "key": "Print Screen",
+  "tr": "Print Screen",
+  "en": "Print Screen"
+ },
+ {
+  "id": "f2cde895",
+  "key": "Windows also uses Print Screen for its own screen capture. Turn off “Use the Print screen key to open screen capture” in Windows Settings > Accessibility > Keyboard so the key comes to hypersnip",
+  "tr": "Windows also uses Print Screen for its own screen capture. Turn off “Use the Print screen key to open screen capture” in Windows Settings > Accessibility > Keyboard so the key comes to hypersnip",
+  "en": "Windows also uses Print Screen for its own screen capture. Turn off “Use the Print screen key to open screen capture” in Windows Settings > Accessibility > Keyboard so the key comes to hypersnip"
+ },
+ {
+  "id": "7ecc51cc",
+  "key": "Open Windows setting",
+  "tr": "Open Windows setting",
+  "en": "Open Windows setting"
+ },
+ {
   "id": "bf2098b8",
   "key": "Start with Windows",
   "tr": "Start with Windows",
   "en": "Start with Windows"
  },
  {
-  "id": "8113067d",
-  "key": "Starts HyperSnip hidden when you sign in, to hold the hotkey. Off by default",
-  "tr": "Starts HyperSnip hidden when you sign in, to hold the hotkey. Off by default",
-  "en": "Starts HyperSnip hidden when you sign in, to hold the hotkey. Off by default"
+  "id": "36069afd",
+  "key": "Starts hypersnip hidden when you sign in, to hold the hotkey. Off by default",
+  "tr": "Starts hypersnip hidden when you sign in, to hold the hotkey. Off by default",
+  "en": "Starts hypersnip hidden when you sign in, to hold the hotkey. Off by default"
  },
  {
   "id": "3a2c0503",
@@ -382,5 +562,101 @@
   "key": "{n} seconds",
   "tr": "{n} seconds",
   "en": "{n} seconds"
+ },
+ {
+  "id": "658f3664",
+  "key": "Copy",
+  "tr": "Copy",
+  "en": "Copy"
+ },
+ {
+  "id": "63890d31",
+  "key": "Show in folder",
+  "tr": "Show in folder",
+  "en": "Show in folder"
+ },
+ {
+  "id": "1d1ec893",
+  "key": "Record a GIF of the region chosen next: on",
+  "tr": "Record a GIF of the region chosen next: on",
+  "en": "Record a GIF of the region chosen next: on"
+ },
+ {
+  "id": "bc89c837",
+  "key": "Record a GIF of the region chosen next: off",
+  "tr": "Record a GIF of the region chosen next: off",
+  "en": "Record a GIF of the region chosen next: off"
+ },
+ {
+  "id": "593fd1d5",
+  "key": "How long the GIF records. Click for the next length; Stop ends it sooner",
+  "tr": "How long the GIF records. Click for the next length; Stop ends it sooner",
+  "en": "How long the GIF records. Click for the next length; Stop ends it sooner"
+ },
+ {
+  "id": "9a0e5ae9",
+  "key": "Recording a GIF",
+  "tr": "Recording a GIF",
+  "en": "Recording a GIF"
+ },
+ {
+  "id": "266ee0da",
+  "key": "Writing the GIF",
+  "tr": "Writing the GIF",
+  "en": "Writing the GIF"
+ },
+ {
+  "id": "93adcacd",
+  "key": "GIF copied and saved",
+  "tr": "GIF copied and saved",
+  "en": "GIF copied and saved"
+ },
+ {
+  "id": "3c603cfe",
+  "key": "GIF saved",
+  "tr": "GIF saved",
+  "en": "GIF saved"
+ },
+ {
+  "id": "c7df3054",
+  "key": "The GIF could not be made",
+  "tr": "The GIF could not be made",
+  "en": "The GIF could not be made"
+ },
+ {
+  "id": "4b7f7705",
+  "key": "Stop",
+  "tr": "Stop",
+  "en": "Stop"
+ },
+ {
+  "id": "29742e5c",
+  "key": "Show",
+  "tr": "Show",
+  "en": "Show"
+ },
+ {
+  "id": "12e7550e",
+  "key": "Screen recording",
+  "tr": "Screen recording",
+  "en": "Screen recording"
+ },
+ {
+  "id": "b9edbcfb",
+  "key": "GIF length",
+  "tr": "GIF length",
+  "en": "GIF length"
+ },
+ {
+  "id": "730a7717",
+  "key": "The toolbar's GIF button records the chosen region this long. Stop ends it sooner",
+  "tr": "The toolbar's GIF button records the chosen region this long. Stop ends it sooner",
+  "en": "The toolbar's GIF button records the chosen region this long. Stop ends it sooner"
+ },
+ {
+  "id": "37ea8f6e",
+  "key": "{n} s",
+  "tr": "{n} s",
+  "en": "{n} s"
  }
 ]

@@ -13,14 +13,15 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::glass::{Glass, Poll};
 use crate::hotkey::{self, Hotkey};
 use crate::look::{self, Look};
-use crate::settings::{self, Format, Settings};
+use crate::settings::{self, AfterSnip, Format, Settings};
 use crate::text;
-use crate::win::autostart;
+use crate::win::{autostart, hotkey_host};
 
 pub const WIDTH: f32 = 540.0;
-pub const HEIGHT: f32 = 600.0;
+pub const HEIGHT: f32 = 720.0;
 
 struct SettingsWindow(WindowHandle<SettingsView>);
 
@@ -38,6 +39,7 @@ const DELAYS: [u32; 3] = [3, 5, 10];
 pub fn open(cx: &mut App) {
     // (a process that was about to end because the window had closed is wanted again)
     crate::shot::end_when_idle(false, cx);
+    settings::reload(cx);
     if let Some(w) = cx.try_global::<SettingsWindow>().map(|w| w.0)
         && w.update(cx, |_, window, _| window.activate_window()).is_ok()
     {
@@ -67,6 +69,13 @@ pub struct SettingsView {
     focus: FocusHandle,
     /// Counts changes, so that only the last of a burst is written.
     save_gen: u64,
+    /// HyperGlass behind the window when rustyfiles' backdrop is HyperGlass, as rustyfiles' and HyperTask's windows have it: Mica while
+    /// the engine starts (or when it can't), then a transparent window over the glass.
+    glass: Glass,
+    /// rustyfiles' backdrop asked for the glass when it was last looked at.
+    glass_wanted: bool,
+    /// The window's material was last set for a running glass.
+    glass_applied: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -74,6 +83,7 @@ impl SettingsView {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let look = look::current(cx);
         look::apply(&look, &look::current_rf(cx), window, cx);
+        let hwnd = crate::shot::hwnd_of(window);
         let current = cx.global::<Settings>().clone();
         let folder = cx.new(|cx| InputState::new(window, cx).placeholder(r"Pictures\Screenshots"));
         folder.update(cx, |s, cx| s.set_value(current.save_dir.clone(), window, cx));
@@ -85,15 +95,13 @@ impl SettingsView {
             }
         }));
         // rustyfiles' look changed, or Windows' dark mode: the window follows
-        subs.push(cx.observe_global_in::<look::Current>(window, |_, window, cx| {
-            let look = look::current(cx);
-            look::apply(&look, &look::current_rf(cx), window, cx);
-            cx.notify();
+        subs.push(cx.observe_global_in::<look::Current>(window, |this, window, cx| {
+            this.sync_glass(window, cx);
+            this.apply_look(window, cx);
         }));
-        subs.push(cx.observe_window_appearance(window, |_, window, cx| {
-            let look = look::current(cx);
-            look::apply(&look, &look::current_rf(cx), window, cx);
-            cx.notify();
+        subs.push(cx.observe_window_appearance(window, |this, window, cx| {
+            this.sync_glass(window, cx);
+            this.apply_look(window, cx);
         }));
         // the window closing is the end of the program when there is no hotkey to hold
         cx.on_release(|_, cx| {
@@ -113,7 +121,86 @@ impl SettingsView {
             }
         })
         .detach();
-        SettingsView { folder, capturing: false, focus: cx.focus_handle(), save_gen: 0, _subs: subs }
+        let mut view = SettingsView { folder, capturing: false, focus: cx.focus_handle(), save_gen: 0, glass: Glass::default(), glass_wanted: false, glass_applied: false, _subs: subs };
+        view.start_glass(hwnd, look.glass, look.palette.dark, window, cx);
+        view
+    }
+
+    /// The look on the window: rustyfiles' material, or the transparent window with its veil once the glass is drawn.
+    fn apply_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rf = look::current_rf(cx);
+        let base = look::current(cx);
+        let shown = self.glass.shown() && base.glass;
+        if self.glass_applied && !shown {
+            // "Transparent" turns on an accent policy the Mica calls don't turn off: clear it first
+            window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+        }
+        self.glass_applied = shown;
+        let next = if shown { look::over_glass(base, rf.hg[4], rf.theme == look::rf_settings::ThemePref::Black) } else { base };
+        look::apply(&next, &rf, window, cx);
+        cx.notify();
+    }
+
+    /// The look in force for painting: over a running glass the washes are see-through.
+    fn painted_look(&self, cx: &App) -> Look {
+        let base = look::current(cx);
+        if self.glass_applied {
+            let rf = look::current_rf(cx);
+            look::over_glass(base, rf.hg[4], rf.theme == look::rf_settings::ThemePref::Black)
+        } else {
+            base
+        }
+    }
+
+    /// Starts the glass, or stops it, as rustyfiles' backdrop now asks.
+    fn sync_glass(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let look = look::current(cx);
+        if look.glass == self.glass_wanted {
+            return;
+        }
+        let hwnd = crate::shot::hwnd_of(window);
+        self.glass.stop();
+        self.start_glass(hwnd, look.glass, look.palette.dark, window, cx);
+    }
+
+    fn start_glass(&mut self, hwnd: isize, wanted: bool, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.glass_wanted = wanted;
+        if !wanted || !Glass::AVAILABLE {
+            return;
+        }
+        if !self.glass.start(hwnd, dark) {
+            log::warn!("HyperGlass did not start on the settings window: {}", self.glass.failure().unwrap_or_default());
+            return;
+        }
+        // the engine reports from its own thread: asked every 50 ms until it has drawn, then every 500 ms (a glass lost later, as
+        // to a removed graphics device, puts Mica back)
+        let generation = self.glass.generation();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                let Ok(shown) = this.update(cx, |t, _| t.glass.shown()) else { break };
+                cx.background_executor().timer(Duration::from_millis(if shown { 500 } else { 50 })).await;
+                let Ok(go_on) = this.update_in(cx, |t, window, cx| match t.glass.poll(generation) {
+                    Poll::Stop => false,
+                    Poll::Starting => true,
+                    Poll::Running { first } => {
+                        if first {
+                            t.apply_look(window, cx);
+                        }
+                        true
+                    }
+                    Poll::Failed => {
+                        t.apply_look(window, cx);
+                        false
+                    }
+                }) else {
+                    break;
+                };
+                if !go_on {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     /// Changes the global settings and writes them a moment later.
@@ -147,6 +234,44 @@ impl SettingsView {
         .detach();
     }
 
+    fn apply_captured(&mut self, hotkey: Hotkey, cx: &mut Context<Self>) {
+        let text = hotkey.text();
+        // (a letter alone would take that letter away from typing: it is not a hotkey, and the field keeps waiting)
+        if Hotkey::parse(&text).is_none() {
+            return;
+        }
+        self.capturing = false;
+        self.change(cx, |s| s.hotkey = text);
+        crate::hotkey_changed(cx);
+    }
+
+    fn start_capturing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.capturing = true;
+        self.focus.focus(window, cx);
+        hotkey_host::clear_polled_keys();
+        cx.notify();
+        // GPUI on Windows does not emit KeyDownEvent for PrintScreen, ScrollLock, or Pause, so poll them while capturing.
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(30)).await;
+                let keep_going = this.update(cx, |this, cx| {
+                    if !this.capturing {
+                        return false;
+                    }
+                    if let Some(hotkey) = hotkey_host::poll_hotkey() {
+                        this.apply_captured(hotkey, cx);
+                        return false;
+                    }
+                    true
+                });
+                if !matches!(keep_going, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     fn key_pressed(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
         if !self.capturing {
             return;
@@ -165,14 +290,7 @@ impl SettingsView {
                 mods |= bit;
             }
         }
-        let text = Hotkey { mods, vk }.text();
-        // (a letter alone would take that letter away from typing: it is not a hotkey, and the field keeps waiting)
-        if Hotkey::parse(&text).is_none() {
-            return;
-        }
-        self.capturing = false;
-        self.change(cx, |s| s.hotkey = text);
-        crate::hotkey_changed(cx);
+        self.apply_captured(Hotkey { mods, vk }, cx);
     }
 }
 
@@ -209,37 +327,47 @@ fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool, look
         .child(label.into())
 }
 
-/// One row of the window: what it is, a line of explanation, and its control on the right.
+/// One row of the window: what it is, a line of explanation, and its control on the right. A control too wide for the room
+/// beside the text (a row of choices, in a narrow window) goes under it, at the right, instead of squeezing the text into a
+/// column one word wide (the user, 2026-12-24: the GIF length's five choices left its explanation one word per line).
 fn row(label: &'static str, hint: Option<&'static str>, look: &Look, control: impl IntoElement) -> Div {
     let p = &look.palette;
     h_flex()
         .w_full()
-        .gap(px(16.))
+        .flex_wrap()
+        .gap_x(px(16.))
+        .gap_y(px(10.))
         .items_center()
         .justify_between()
         .p(px(14.))
         .rounded(px(8.))
-        .bg(p.card_bg)
+        // a see-through wash and a hairline, as rustyfiles' Settings cards: the glass (or Mica) shows through instead of a solid slab
+        .bg(p.hover)
+        .border_1()
+        .border_color(p.border)
         .child(
             v_flex()
                 .flex_1()
-                .min_w_0()
+                .min_w(px(220.))
                 .gap(px(2.))
                 .child(div().font_weight(FontWeight::MEDIUM).child(label))
                 .children(hint.map(|h| div().text_size(px(12.)).text_color(p.text_secondary).child(h))),
         )
-        .child(control)
+        .child(div().ml_auto().max_w_full().child(control))
 }
 
 impl Render for SettingsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let look = look::current(cx);
+        let look = self.painted_look(cx);
         let p = look.palette;
         let s = cx.global::<Settings>().clone();
         let registered = crate::hotkey_registered(cx);
 
-        let formats = h_flex().gap(px(6.)).children(Format::ALL.into_iter().map(|f| {
+        let formats = h_flex().flex_wrap().justify_end().gap(px(6.)).children(Format::ALL.into_iter().map(|f| {
             chip(("format", f as usize), f.label(), s.format == f, &look).on_click(cx.listener(move |this, _, _, cx| this.change(cx, |s| s.format = f)))
+        }));
+        let afters = h_flex().flex_wrap().justify_end().gap(px(6.)).children(AfterSnip::ALL.into_iter().map(|a| {
+            chip(("after", a as usize), text::after_snip_label(a), s.after_snip == a, &look).on_click(cx.listener(move |this, _, _, cx| this.change(cx, |s| s.after_snip = a)))
         }));
         let step = |id: &'static str, label: &'static str, delta: i32| {
             chip(id, label, false, &look).on_click(cx.listener(move |this, _, _, cx| {
@@ -256,6 +384,7 @@ impl Render for SettingsView {
             s.hotkey.clone().into()
         };
         let capturing = self.capturing;
+        let print_screen = Hotkey::parse(&s.hotkey).is_some_and(|h| h.vk == hotkey::VK_SNAPSHOT);
         let focus = self.focus.clone();
         let hotkey_field = h_flex()
             .gap(px(6.))
@@ -267,11 +396,25 @@ impl Render for SettingsView {
                     .justify_center()
                     .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _, cx| this.key_pressed(ev, cx)))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.capturing = true;
-                        this.focus.focus(window, cx);
-                        cx.notify();
+                        this.start_capturing(window, cx);
                     })),
             )
+            // Print Screen reaches the field only through polling (Windows hands programs only its release): the button picks it too
+            .when(capturing, |d| {
+                d.child(chip("hotkey-prtsc", text::print_screen(), false, &look)
+                    // (the window's own mouse-down ends the wait, which would take this button away before its click)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                    this.capturing = false;
+                    this.change(cx, |s| s.hotkey = Hotkey { mods: 0, vk: hotkey::VK_SNAPSHOT }.text());
+                    crate::hotkey_changed(cx);
+                })))
+            })
+            .when(print_screen && !capturing, |d| {
+                d.child(chip("hotkey-winsetting", text::windows_setting(), false, &look).on_click(cx.listener(|_, _, _, cx| {
+                    cx.open_url("ms-settings:easeofaccess-keyboard");
+                })))
+            })
             .when(!s.hotkey.is_empty() && !capturing, |d| {
                 d.child(chip("hotkey-clear", text::clear(), false, &look).on_click(cx.listener(|this, _, _, cx| {
                     this.change(cx, |s| s.hotkey.clear());
@@ -283,7 +426,7 @@ impl Render for SettingsView {
                 })))
             });
 
-        let delays = h_flex().gap(px(6.)).children(DELAYS.into_iter().map(|n| {
+        let delays = h_flex().flex_wrap().justify_end().gap(px(6.)).children(DELAYS.into_iter().map(|n| {
             chip(("delay", n as usize), text::seconds(n), false, &look).on_click(cx.listener(move |_, _, window, cx| {
                 // (the window steps aside, or it would be in the picture)
                 window.minimize_window();
@@ -299,6 +442,9 @@ impl Render for SettingsView {
             .child(TitleBar::new().bg(p.titlebar_bg).border_color(p.divider).child(div().px(px(12.)).font_weight(FontWeight::MEDIUM).child(text::settings_title())))
             .child(
                 v_flex()
+                    // (the rows scroll when the window is kept small or every row is shown: a hotkey, JPEG)
+                    .id("rows")
+                    .overflow_y_scroll()
                     .flex_1()
                     .min_h_0()
                     .p(px(16.))
@@ -317,11 +463,44 @@ impl Render for SettingsView {
                         &look,
                         switch("instant", s.instant, &look, cx, |this, cx| this.change(cx, |s| s.instant = !s.instant)),
                     ))
+                    .child(row(
+                        text::sound(),
+                        Some(text::sound_hint()),
+                        &look,
+                        switch("sound", s.sound, &look, cx, |this, cx| this.change(cx, |s| s.sound = !s.sound)),
+                    ))
+                    .child(row(
+                        text::gif_length(),
+                        Some(text::gif_length_hint()),
+                        &look,
+                        h_flex().flex_wrap().justify_end().gap(px(6.)).children(crate::snip::gif::LENGTHS.into_iter().map(|n| {
+                            chip(("gif-length", n as usize), text::seconds(u32::from(n)), s.gif_seconds == n, &look)
+                                .on_click(cx.listener(move |this, _, _, cx| this.change(cx, |s| s.gif_seconds = n)))
+                        })),
+                    ))
+                    .child(row(
+                        text::auto_ocr(),
+                        Some(text::auto_ocr_hint()),
+                        &look,
+                        switch("auto_ocr", s.auto_ocr, &look, cx, |this, cx| this.change(cx, |s| s.auto_ocr = !s.auto_ocr)),
+                    ))
+                    .child(row(
+                        text::after_snip(),
+                        Some(if s.after_snip == AfterSnip::Windows { text::after_snip_windows_hint() } else { text::after_snip_hint() }),
+                        &look,
+                        afters,
+                    ))
                     .child(row(text::picture_format(), (s.format == Format::Webp).then(text::webp_note), &look, formats))
                     .when(s.format == Format::Jpeg, |d| d.child(row(text::jpeg_quality(), None, &look, quality)))
                     .child(row(
                         text::hotkey(),
-                        Some(if !s.hotkey.is_empty() && !registered && !capturing { text::hotkey_taken() } else { text::hotkey_hint() }),
+                        Some(if !s.hotkey.is_empty() && !registered && !capturing {
+                            text::hotkey_taken()
+                        } else if print_screen && !capturing {
+                            text::hotkey_print_screen_hint()
+                        } else {
+                            text::hotkey_hint()
+                        }),
                         &look,
                         hotkey_field,
                     ))

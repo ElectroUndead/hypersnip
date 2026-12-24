@@ -25,7 +25,7 @@ use std::sync::Mutex;
 use crate::rect::Rect;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_EXCLUDED_FROM_PEEK, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
+    DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_EXCLUDED_FROM_PEEK, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
     DwmSetWindowAttribute,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -249,6 +249,9 @@ pub fn prepare_small(hwnd: isize) -> bool {
         let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
         SetWindowLongPtrW(h, GWL_EXSTYLE, overlay_ex_style(ex) as isize);
         let _ = SetWindowPos(h, None, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        // (Windows 11's rounded corners, as its own flyouts have; Windows 10 ignores the attribute and keeps square ones)
+        let round = DWMWCP_ROUND.0 as u32;
+        let _ = DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const u32 as *const _, size_of::<u32>() as u32);
     }
     // (the guard of the procedure has no place for this window, so it leaves its size and position to the toolkit)
     match install_proc(hwnd) {
@@ -298,18 +301,58 @@ pub fn escape_down() -> bool {
     state as u16 & 0x8000 != 0
 }
 
-/// Places a small window (the toolbar, the notice) at `r` above everything without activating it. It has its own style from the
-/// toolkit; only its place and its z-order are set.
+/// Places a small window (the toolbar, the notice) so that its inside is `r`, above everything, without activating it. It has its own
+/// style from the toolkit; only its place and its z-order are set.
+///
+/// `r` is the inside, as for the overlays (`place`): the toolkit's windows keep the system's invisible frame (8 px at the sides and the
+/// bottom here), and placed by their outer rectangle every small window came out 16 px narrower and 8 px lower inside than it was
+/// laid out for, so the toolbar's close button stood cut at its edge.
 pub fn place_small(hwnd: isize, r: Rect) -> bool {
     if !is_ours(hwnd) {
         return false;
     }
-    unsafe { SetWindowPos(hwnd_of(hwnd), Some(HWND_TOPMOST), r.left, r.top, r.width().max(1), r.height().max(1), SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW).is_ok() }
+    let o = outer_for_client(r, frame_insets(hwnd));
+    unsafe { SetWindowPos(hwnd_of(hwnd), Some(HWND_TOPMOST), o.left, o.top, o.width().max(1), o.height().max(1), SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW).is_ok() }
+}
+
+/// `r` made `width` wide about the same middle.
+pub fn refit(r: Rect, width: i32) -> Rect {
+    let left = r.left + (r.width() - width) / 2;
+    Rect { left, top: r.top, right: left + width, bottom: r.bottom }
+}
+
+/// Gives a small window of ours another width (device px), about the same middle: the toolbar, once it knows how wide its parts are.
+pub fn refit_width(hwnd: isize, width: i32) -> bool {
+    if !is_ours(hwnd) || width <= 0 {
+        return false;
+    }
+    let mut r = windows::Win32::Foundation::RECT::default();
+    if unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd_of(hwnd), &mut r) }.is_err() {
+        return false;
+    }
+    // `width` is the inside's: a window with an invisible frame (the toolkit's windows have one) is wider than its inside, and set to
+    // the inside's width it cut the parts at its edges (the toolbar's close button stood half outside)
+    let mut client = windows::Win32::Foundation::RECT::default();
+    let frame = if unsafe { windows::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd_of(hwnd), &mut client) }.is_ok() {
+        ((r.right - r.left) - (client.right - client.left)).max(0)
+    } else {
+        0
+    };
+    let n = refit(Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, width + frame);
+    unsafe { SetWindowPos(hwnd_of(hwnd), None, n.left, n.top, n.width(), n.height(), SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER).is_ok() }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refit_keeps_the_middle() {
+        let r = refit(Rect { left: 100, top: 20, right: 600, bottom: 72 }, 480);
+        assert_eq!((r.left, r.right, r.top, r.bottom), (110, 590, 20, 72));
+        let r = refit(Rect { left: 100, top: 20, right: 600, bottom: 72 }, 520);
+        assert_eq!((r.left, r.width()), (90, 520));
+    }
 
     #[test]
     fn a_window_with_an_invisible_frame_is_placed_by_its_client_area() {

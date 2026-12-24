@@ -62,6 +62,20 @@ pub fn save_file(dir: &Path, bytes: &[u8], stem: &str, ext: &str, t: &LocalTime)
     Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free name"))
 }
 
+/// Writes `bytes` directly to an explicit user-chosen `path` (from the "Save As" dialog), creating parent folders if needed.
+pub fn write_to_path(path: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    if bytes.is_empty() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "no picture"));
+    }
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut f = std::fs::File::create(path)?;
+    f.write_all(bytes)?;
+    f.flush()?;
+    Ok(path.to_path_buf())
+}
+
 /// `Pictures\Screenshots` of the user (the folder Windows' own snips go to). Only the path; it is made by [`save_png`]. Asks the shell
 /// for the Pictures folder, so call it from a worker thread.
 pub fn screenshots_dir() -> Option<PathBuf> {
@@ -171,5 +185,15 @@ mod tests {
         let b = save_file(&s.0, b"b", "Screen snip", "jpg", &T).unwrap();
         assert_eq!(b.file_name().unwrap().to_string_lossy(), "Screen snip 2026-11-13 021530 (2).jpg");
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn write_to_path_creates_parent_and_writes_bytes() {
+        let scratch = Scratch::new("write-to-path");
+        let target = scratch.0.join("nested").join("custom.png");
+        let out = write_to_path(&target, b"PNGDATA").unwrap();
+        assert_eq!(out, target);
+        assert_eq!(std::fs::read(&target).unwrap(), b"PNGDATA");
+        assert!(write_to_path(&target, b"").is_err());
     }
 }
