@@ -311,7 +311,7 @@ impl Item {
             (Kind::Arrow { a, .. }, Grip::End) => Kind::Arrow { a: *a, b: if square { constrain_line(*a, p) } else { p } },
             (Kind::Line { b, .. }, Grip::Start) => Kind::Line { a: if square { constrain_line(*b, p) } else { p }, b: *b },
             (Kind::Line { a, .. }, Grip::End) => Kind::Line { a: *a, b: if square { constrain_line(*a, p) } else { p } },
-            (Kind::Number { n, arrow: Some(tip), label, label_ext }, Grip::Start) => Kind::Number {
+            (Kind::Number { n, arrow: Some(tip), label, label_ext, .. }, Grip::Start) => Kind::Number {
                 at: if square { constrain_line(*tip, p) } else { p },
                 n: *n,
                 arrow: Some(*tip),
@@ -431,7 +431,7 @@ pub fn step_connectors(items: &[Item]) -> Vec<(PtF, PtF, Color, f32)> {
     let mut steps: Vec<(u32, PtF, f32, Color, Option<FRect>)> = items
         .iter()
         .filter_map(|it| match &it.kind {
-            Kind::Number { at, n, label, label_ext } => Some((*n, *at, it.width, it.color, step_label_pill(*at, it.width, label, *label_ext, false))),
+            Kind::Number { at, n, label, label_ext, .. } => Some((*n, *at, it.width, it.color, step_label_pill(*at, it.width, label, *label_ext, false))),
             _ => None,
         })
         .collect();

@@ -441,7 +441,7 @@ mod tests {
         d.tool = Tool::Number;
         // drag places circle with arrow; Shift constrains to 45 deg
         assert_eq!(drag(&mut g, &mut d, (150., 200.), (260., 208.), true), Done::Changed);
-        let Kind::Number { at, n, arrow: Some(tip) } = d.items[0].kind else { panic!("expected arrow") };
+        let Kind::Number { at, n, arrow: Some(tip), .. } = d.items[0].kind else { panic!("expected arrow") };
         assert_eq!((at, n), ((150., 200.), 1));
         assert!((tip.1 - 200.).abs() < 1e-3, "Shift snaps to horizontal: {tip:?}");
 
