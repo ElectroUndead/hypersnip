@@ -327,12 +327,16 @@ fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool, look
         .child(label.into())
 }
 
-/// One row of the window: what it is, a line of explanation, and its control on the right.
+/// One row of the window: what it is, a line of explanation, and its control on the right. A control too wide for the room
+/// beside the text (a row of choices, in a narrow window) goes under it, at the right, instead of squeezing the text into a
+/// column one word wide (the user, 2026-12-24: the GIF length's five choices left its explanation one word per line).
 fn row(label: &'static str, hint: Option<&'static str>, look: &Look, control: impl IntoElement) -> Div {
     let p = &look.palette;
     h_flex()
         .w_full()
-        .gap(px(16.))
+        .flex_wrap()
+        .gap_x(px(16.))
+        .gap_y(px(10.))
         .items_center()
         .justify_between()
         .p(px(14.))
@@ -344,12 +348,12 @@ fn row(label: &'static str, hint: Option<&'static str>, look: &Look, control: im
         .child(
             v_flex()
                 .flex_1()
-                .min_w_0()
+                .min_w(px(220.))
                 .gap(px(2.))
                 .child(div().font_weight(FontWeight::MEDIUM).child(label))
                 .children(hint.map(|h| div().text_size(px(12.)).text_color(p.text_secondary).child(h))),
         )
-        .child(control)
+        .child(div().ml_auto().max_w_full().child(control))
 }
 
 impl Render for SettingsView {
@@ -359,10 +363,10 @@ impl Render for SettingsView {
         let s = cx.global::<Settings>().clone();
         let registered = crate::hotkey_registered(cx);
 
-        let formats = h_flex().gap(px(6.)).children(Format::ALL.into_iter().map(|f| {
+        let formats = h_flex().flex_wrap().justify_end().gap(px(6.)).children(Format::ALL.into_iter().map(|f| {
             chip(("format", f as usize), f.label(), s.format == f, &look).on_click(cx.listener(move |this, _, _, cx| this.change(cx, |s| s.format = f)))
         }));
-        let afters = h_flex().gap(px(6.)).children(AfterSnip::ALL.into_iter().map(|a| {
+        let afters = h_flex().flex_wrap().justify_end().gap(px(6.)).children(AfterSnip::ALL.into_iter().map(|a| {
             chip(("after", a as usize), text::after_snip_label(a), s.after_snip == a, &look).on_click(cx.listener(move |this, _, _, cx| this.change(cx, |s| s.after_snip = a)))
         }));
         let step = |id: &'static str, label: &'static str, delta: i32| {
@@ -422,7 +426,7 @@ impl Render for SettingsView {
                 })))
             });
 
-        let delays = h_flex().gap(px(6.)).children(DELAYS.into_iter().map(|n| {
+        let delays = h_flex().flex_wrap().justify_end().gap(px(6.)).children(DELAYS.into_iter().map(|n| {
             chip(("delay", n as usize), text::seconds(n), false, &look).on_click(cx.listener(move |_, _, window, cx| {
                 // (the window steps aside, or it would be in the picture)
                 window.minimize_window();
@@ -469,7 +473,7 @@ impl Render for SettingsView {
                         text::gif_length(),
                         Some(text::gif_length_hint()),
                         &look,
-                        h_flex().gap(px(6.)).children(crate::snip::gif::LENGTHS.into_iter().map(|n| {
+                        h_flex().flex_wrap().justify_end().gap(px(6.)).children(crate::snip::gif::LENGTHS.into_iter().map(|n| {
                             chip(("gif-length", n as usize), text::seconds(u32::from(n)), s.gif_seconds == n, &look)
                                 .on_click(cx.listener(move |this, _, _, cx| this.change(cx, |s| s.gif_seconds = n)))
                         })),
