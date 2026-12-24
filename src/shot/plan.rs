@@ -15,8 +15,8 @@ pub const TOOLBAR_H: f32 = 52.0;
 /// the logo, the track, the line, the GIF switch, its length (52), the tools button, the settings button and the close button (36 each),
 /// the line 1 with 4 on each side,
 /// 7 at the end; the track 1 + 3 inside its border on each side, 2 between the modes, and each mode 12 + 16 (icon) + 7 + 12 around its
-/// label.
-pub const TOOLBAR_FIXED: f32 = 10.0 + 24.0 + 6.0 * 7.0 + 9.0 + 4.0 * 36.0 + 52.0 + 7.0 + (2.0 * 4.0 + 2.0 * 2.0) + 3.0 * (12.0 + 16.0 + 7.0 + 12.0);
+/// label and its own border of 1 on each side (left out, the bar came out 6 px narrow and the close button was cut at the edge).
+pub const TOOLBAR_FIXED: f32 = 10.0 + 24.0 + 6.0 * 7.0 + 9.0 + 4.0 * 36.0 + 52.0 + 7.0 + (2.0 * 4.0 + 2.0 * 2.0) + 3.0 * (12.0 + 16.0 + 7.0 + 12.0 + 2.0);
 
 /// The toolbar's width for labels that are `labels` logical px wide together (measured in the toolbar's font).
 pub fn toolbar_width(labels: f32) -> f32 {
@@ -25,8 +25,12 @@ pub fn toolbar_width(labels: f32) -> f32 {
 /// The gap between the top of the monitor and the toolbar, logical px.
 pub const TOOLBAR_TOP: f32 = 20.0;
 
-/// The annotation bar's size, logical px (two rows), and its gap to the snip.
-pub const ANNOT_BAR_W: f32 = 740.0;
+/// The annotation bar's size, logical px (two rows), and its gap to the snip. Its width is that of its widest row, the second with a
+/// picked colour: 8 on each side; ten swatches of 24 with 1 between them (249); three sizes of 32 with 2 between (100); undo, redo,
+/// copy, save, save as, pin, OCR and close (8 of 32, 8 gaps of 2 and a line of 9: 281); two lines of 9; four gaps of 6 between the
+/// groups. 688 in all, 690 with a pixel of room on each side. (The first row is narrower: 13 tools, 553 with the censor's choices.)
+/// It was 740, and 60 to 80 px stood empty at the right of both rows.
+pub const ANNOT_BAR_W: f32 = 690.0;
 pub const ANNOT_BAR_H: f32 = 88.0;
 pub const ANNOT_BAR_GAP: f32 = 12.0;
 

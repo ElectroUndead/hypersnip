@@ -39,8 +39,10 @@ pub struct ToolbarView {
     logo: Arc<Image>,
     /// How wide the bar's parts came out in the last frame, logical px (0 before the first one).
     content: Rc<Cell<f32>>,
-    /// The window was made as wide as its parts.
-    fitted: bool,
+    /// The window has its place: from then on it is kept as wide as its parts.
+    placed: bool,
+    /// How many times it was made wider or narrower: a few at most, so a width that cannot be had does not loop.
+    refits: u8,
     hwnd: isize,
     popup: PopupGlass,
     _watch: Option<Task<()>>,
@@ -58,7 +60,7 @@ impl ToolbarView {
     pub fn new(state: Entity<State>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let sub = cx.observe(&state, |_, _, cx| cx.notify());
         let hwnd = super::hwnd_of(window);
-        ToolbarView { state, logo: Arc::new(Image::from_bytes(ImageFormat::PNG, LOGO.to_vec())), content: Rc::new(Cell::new(0.0)), fitted: false, hwnd, popup: PopupGlass::none(), _watch: None, _sub: sub }
+        ToolbarView { state, logo: Arc::new(Image::from_bytes(ImageFormat::PNG, LOGO.to_vec())), content: Rc::new(Cell::new(0.0)), placed: false, refits: 0, hwnd, popup: PopupGlass::none(), _watch: None, _sub: sub }
     }
 
     /// The window has its place and is shown: the glass goes behind it. A window that cannot get glass keeps the plain fill.
@@ -71,17 +73,26 @@ impl ToolbarView {
     }
 
     /// The window has its place: it is made exactly as wide as the parts drawn in it (the width it was opened with is worked out from
-    /// the labels before anything is drawn, and the font can differ from that by a few pixels). Until a frame has measured them, the
-    /// next frame tries again.
+    /// the labels before anything is drawn, and the font can differ from that by a few pixels).
     pub fn fit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.fitted {
+        self.placed = true;
+        self.refit(window, cx);
+    }
+
+    /// Makes the window as wide as its parts when a frame measured them otherwise; until a frame has measured them, the next frame
+    /// tries again. It ran once before: whatever that first look found stayed, and the close button stood cut at the edge. Now every
+    /// frame that finds the parts wider or narrower than the window puts it right.
+    fn refit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.placed || self.refits >= 6 {
             return;
         }
         let w = self.content.get();
-        if w > 0.0 {
-            self.fitted = crate::snip::place::refit_width(self.hwnd, (w * window.scale_factor()).ceil() as i32);
-        } else {
-            cx.on_next_frame(window, |this, window, cx| this.fit(window, cx));
+        if w <= 0.0 {
+            cx.on_next_frame(window, |this, window, cx| this.refit(window, cx));
+            return;
+        }
+        if needs_refit(w, f32::from(window.viewport_size().width)) && crate::snip::place::refit_width(self.hwnd, (w * window.scale_factor()).ceil() as i32) {
+            self.refits += 1;
         }
     }
 
@@ -99,8 +110,17 @@ impl ToolbarView {
     }
 }
 
+/// Whether the window has to be refitted: its parts and its inside differ by a pixel or more. Pure.
+fn needs_refit(parts: f32, inside: f32) -> bool {
+    parts > 0.0 && (parts - inside).abs() >= 1.0
+}
+
 impl Render for ToolbarView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // (after the frame, never inside it: a resize from within a paint would come back into this window)
+        if self.placed && needs_refit(self.content.get(), f32::from(window.viewport_size().width)) {
+            cx.on_next_frame(window, |this, window, cx| this.refit(window, cx));
+        }
         let content = self.content.clone();
         let (look, surface) = bar::look_of(cx);
         let c = Colors::of(&look);
@@ -247,7 +267,15 @@ impl Render for ToolbarView {
 #[cfg(test)]
 mod tests {
     // (explicit names: a glob would bring in the toolkit's `test` attribute)
-    use super::{Mode, modes};
+    use super::{Mode, modes, needs_refit};
+
+    #[test]
+    fn the_bar_is_refitted_only_when_its_parts_and_its_inside_differ_by_a_pixel() {
+        assert!(needs_refit(596.0, 590.0), "the close button was cut by 6 px");
+        assert!(needs_refit(580.0, 590.0));
+        assert!(!needs_refit(590.4, 590.0), "rounding is no reason");
+        assert!(!needs_refit(0.0, 590.0), "nothing measured yet");
+    }
 
     #[test]
     fn the_buttons_are_the_three_modes_and_the_region_one_is_the_default() {

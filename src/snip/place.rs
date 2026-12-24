@@ -301,13 +301,18 @@ pub fn escape_down() -> bool {
     state as u16 & 0x8000 != 0
 }
 
-/// Places a small window (the toolbar, the notice) at `r` above everything without activating it. It has its own style from the
-/// toolkit; only its place and its z-order are set.
+/// Places a small window (the toolbar, the notice) so that its inside is `r`, above everything, without activating it. It has its own
+/// style from the toolkit; only its place and its z-order are set.
+///
+/// `r` is the inside, as for the overlays (`place`): the toolkit's windows keep the system's invisible frame (8 px at the sides and the
+/// bottom here), and placed by their outer rectangle every small window came out 16 px narrower and 8 px lower inside than it was
+/// laid out for, so the toolbar's close button stood cut at its edge.
 pub fn place_small(hwnd: isize, r: Rect) -> bool {
     if !is_ours(hwnd) {
         return false;
     }
-    unsafe { SetWindowPos(hwnd_of(hwnd), Some(HWND_TOPMOST), r.left, r.top, r.width().max(1), r.height().max(1), SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW).is_ok() }
+    let o = outer_for_client(r, frame_insets(hwnd));
+    unsafe { SetWindowPos(hwnd_of(hwnd), Some(HWND_TOPMOST), o.left, o.top, o.width().max(1), o.height().max(1), SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW).is_ok() }
 }
 
 /// `r` made `width` wide about the same middle.
@@ -325,7 +330,15 @@ pub fn refit_width(hwnd: isize, width: i32) -> bool {
     if unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd_of(hwnd), &mut r) }.is_err() {
         return false;
     }
-    let n = refit(Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, width);
+    // `width` is the inside's: a window with an invisible frame (the toolkit's windows have one) is wider than its inside, and set to
+    // the inside's width it cut the parts at its edges (the toolbar's close button stood half outside)
+    let mut client = windows::Win32::Foundation::RECT::default();
+    let frame = if unsafe { windows::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd_of(hwnd), &mut client) }.is_ok() {
+        ((r.right - r.left) - (client.right - client.left)).max(0)
+    } else {
+        0
+    };
+    let n = refit(Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }, width + frame);
     unsafe { SetWindowPos(hwnd_of(hwnd), None, n.left, n.top, n.width(), n.height(), SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER).is_ok() }
 }
 
